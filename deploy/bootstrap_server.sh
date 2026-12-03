@@ -557,6 +557,9 @@ cp "${PROJECT_DIR}/deploy/livetalking_gfpgan.py" \
   "${PROJECT_DIR}/backend/scripts/configure_livetalking_session_cleanup.py" \
   --livetalking-dir "${LIVETALKING_DIR}"
 "${BACKEND_PY}" \
+  "${PROJECT_DIR}/backend/scripts/configure_livetalking_session_security.py" \
+  --livetalking-dir "${LIVETALKING_DIR}"
+"${BACKEND_PY}" \
   "${PROJECT_DIR}/backend/scripts/configure_livetalking_gfpgan.py" \
   --livetalking-dir "${LIVETALKING_DIR}"
 "${BACKEND_PY}" \
