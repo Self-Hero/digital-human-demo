@@ -1,8 +1,6 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
-import { ConversationPanel } from "./components/ConversationPanel";
-import { DigitalHumanStage } from "./components/DigitalHumanStage";
-import { VoiceControls } from "./components/VoiceControls";
+import { ConsultationV2 } from "./components/ConsultationV2";
 import { useAvatarSession } from "./hooks/useAvatarSession";
 import { useConversationAccess } from "./hooks/useConversationAccess";
 import { useConversation } from "./hooks/useConversation";
@@ -17,20 +15,32 @@ export default function App() {
   );
   const { acquire, release } = access;
   const { connect, disconnect } = avatar;
+  const connectionGeneration = useRef(0);
+  const { stopMicrophone } = conversation;
 
   const connectAvatar = useCallback(async () => {
+    const generation = ++connectionGeneration.current;
     if (!(await acquire())) return;
-    if (!(await connect())) await release();
-  }, [acquire, connect, release]);
+    if (generation !== connectionGeneration.current || document.hidden) { await release(); return; }
+    if (!(await connect()) || generation !== connectionGeneration.current || document.hidden) {
+      disconnect();
+      await release();
+    }
+  }, [acquire, connect, disconnect, release]);
 
   const disconnectAvatar = useCallback(() => {
+    connectionGeneration.current += 1;
+    stopMicrophone();
     disconnect();
     void release();
-  }, [disconnect, release]);
+  }, [disconnect, release, stopMicrophone]);
 
-  const toggleMicrophone = useCallback(async () => {
-    await conversation.toggleMicrophone();
-  }, [conversation.toggleMicrophone]);
+  useEffect(() => {
+    const hide = () => { if (document.hidden) disconnectAvatar(); };
+    window.addEventListener("pagehide", disconnectAvatar);
+    document.addEventListener("visibilitychange", hide);
+    return () => { window.removeEventListener("pagehide", disconnectAvatar); document.removeEventListener("visibilitychange", hide); };
+  }, [disconnectAvatar]);
 
   useEffect(() => {
     if (avatar.connectionState === "failed" && access.ownsConversation) {
@@ -59,45 +69,8 @@ export default function App() {
     disconnect,
   ]);
 
-  const controlledAvatar = {
-    ...avatar,
-    error: access.error ?? avatar.error,
-    connect: connectAvatar,
-    disconnect: disconnectAvatar,
-  };
-
   return (
-    <main className="app-shell">
-      <div
-        className="consultation"
-        data-connected={avatar.connectionState === "connected"}
-        data-state={conversation.state}
-      >
-        <DigitalHumanStage
-          state={conversation.state}
-          metrics={conversation.metrics}
-          avatar={controlledAvatar}
-          onlineClients={access.onlineClients}
-          conversationBusy={
-            access.conversationActive && !access.ownsConversation
-          }
-          presenceReady={access.presenceReady}
-          connectPending={access.requestPending}
-          reclaimPending={access.reclaimPending}
-          onReclaimConversation={access.reclaimInactive}
-        />
-        <ConversationPanel transcript={conversation.transcript} />
-        {avatar.connectionState === "connected" && (
-          <VoiceControls
-            state={conversation.state}
-            error={conversation.error}
-            microphoneActive={conversation.microphoneActive}
-            onToggleMicrophone={toggleMicrophone}
-            onInterrupt={conversation.interrupt}
-            onDisconnect={disconnectAvatar}
-          />
-        )}
-      </div>
-    </main>
+    <ConsultationV2 avatar={avatar} conversation={conversation} access={access}
+      onConnect={connectAvatar} onDisconnect={disconnectAvatar} />
   );
 }

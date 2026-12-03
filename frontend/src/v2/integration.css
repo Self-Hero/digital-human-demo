@@ -1,0 +1,13 @@
+body { background: #0b1220; }
+#root { height: 100%; }
+.realtime-app .stage-poster { pointer-events: none; }
+.auxiliary-actions { display: flex; justify-content: center; gap: .75rem; }
+.auxiliary-button { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid #a9bbdd30; border-radius: 2rem; padding: .4rem .7rem; background: #08122280; color: #c4cad6; font-size: .7rem; }
+.auxiliary-button svg { width: .95rem; height: .95rem; }
+.hangup-btn svg { fill: none; stroke-width: 1.7; }
+.realtime-app .splash-bottom .reclaim-button { min-height: 2rem; margin-top: .75rem; justify-content: center; padding: .4rem; background: transparent; border-color: #b7c9df40; color: #c4cad6; box-shadow: none; font-size: .75rem; }
+.realtime-app .splash-bottom .reclaim-button::before, .realtime-app .splash-bottom .reclaim-button::after { display: none; }
+.audio-unlock-button { position: absolute; z-index: 10; top: 5rem; right: 1rem; border: 1px solid #dcc283; border-radius: 2rem; background: #0c1628; color: #dcc283; padding: .5rem 1rem; }
+.realtime-app .toast { z-index: 12; max-width: calc(100% - 2rem); }
+.realtime-app .realtime-composer { gap: .65rem; padding-top: .75rem; }
+@media (min-width: 768px) { .realtime-app { max-width: min(56.25dvh, 36rem); } }

@@ -1,0 +1,126 @@
+import { useEffect, useRef, useState } from "react";
+import { Mic, MicOff, PhoneOff, Square, Volume2, VolumeX } from "lucide-react";
+import { appPath } from "../appPath";
+import { currentPersona } from "../personas";
+import type { useAvatarSession } from "../hooks/useAvatarSession";
+import type { useConversation } from "../hooks/useConversation";
+import type { useConversationAccess } from "../hooks/useConversationAccess";
+
+const labels = { connecting: "正在连接", idle: "等待开启麦克风", listening: "正在聆听", thinking: "正在思考", speaking: "正在回答", error: "连接异常" };
+function Wave({ className = "live-wave" }: { className?: string }) {
+  return <svg className={className} viewBox="0 0 28 24" aria-hidden="true"><path d="M3 11v2" /><path d="M8 7v10" /><path d="M14 3v18" /><path d="M20 6v12" /><path d="M25 10v4" /></svg>;
+}
+interface Props {
+  avatar: ReturnType<typeof useAvatarSession>;
+  conversation: ReturnType<typeof useConversation>;
+  access: ReturnType<typeof useConversationAccess>;
+  onConnect: () => Promise<void>;
+  onDisconnect: () => void;
+}
+
+export function ConsultationV2({ avatar, conversation, access, onConnect, onDisconnect }: Props) {
+  const person = currentPersona();
+  const connected = avatar.connectionState === "connected";
+  const busy = access.conversationActive && !access.ownsConversation;
+  const pending = access.requestPending || avatar.connectionState === "connecting";
+  const video = useRef<HTMLVideoElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  const messages = useRef<HTMLDivElement>(null);
+  const autoMicAttempted = useRef(false);
+  const [muted, setMuted] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const [hasFrame, setHasFrame] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [hasCalled, setHasCalled] = useState(false);
+  const latest = conversation.transcript.at(-1);
+  const error = access.error ?? avatar.error ?? (connected ? conversation.error : null);
+  const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || "avatar-poster.jpg");
+  const configuredIdle = import.meta.env.VITE_AVATAR_IDLE_IMAGE;
+  const showIdle = !!configuredIdle && connected && !avatar.playbackSpeaking && conversation.state !== "speaking";
+
+  useEffect(() => { document.title = `${person.name}${person.title} · 实时咨询`; }, [person.name, person.title]);
+  useEffect(() => {
+    if (video.current) video.current.srcObject = avatar.videoStream;
+    setHasFrame(false);
+  }, [avatar.videoStream]);
+  useEffect(() => {
+    const element = audio.current;
+    if (!element) return;
+    element.srcObject = avatar.audioStream;
+    setBlocked(false);
+    if (avatar.audioStream) void element.play().catch(() => setBlocked(true));
+  }, [avatar.audioStream]);
+  useEffect(() => {
+    if (!connected) { autoMicAttempted.current = false; setSeconds(0); return; }
+    setHasCalled(true);
+    const start = Date.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [connected]);
+  useEffect(() => {
+    if (connected && conversation.state === "idle" && !autoMicAttempted.current) {
+      autoMicAttempted.current = true;
+      void conversation.startMicrophone();
+    }
+  }, [connected, conversation.state, conversation.startMicrophone]);
+  useEffect(() => {
+    if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
+  }, [latest?.text]);
+  useEffect(() => {
+    const resize = () => document.documentElement.style.setProperty("--app-height", `${Math.round(Math.min(window.innerHeight, window.visualViewport?.height ?? window.innerHeight))}px`);
+    resize();
+    window.addEventListener("resize", resize);
+    window.visualViewport?.addEventListener("resize", resize);
+    return () => { window.removeEventListener("resize", resize); window.visualViewport?.removeEventListener("resize", resize); };
+  }, []);
+
+  const resumePlayback = () => {
+    void video.current?.play().catch(() => undefined);
+    void audio.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
+  };
+
+  return <main className={`app realtime-app${connected ? " consulting" : ""}`} data-state={connected ? conversation.state : pending ? "connecting" : "idle"}>
+    <div className="stage" onClick={resumePlayback}>
+      <video className="avatar-live-video" ref={video} autoPlay muted playsInline onPlaying={() => setHasFrame(true)} aria-label={`${person.name}实时数字人`} />
+      <img className="stage-poster" src={showIdle ? appPath(configuredIdle) : poster} hidden={hasFrame && !showIdle} alt="" aria-hidden="true" onError={(event) => { event.currentTarget.hidden = true; }} />
+      <div className="stage-shade" />
+    </div>
+    <audio ref={audio} autoPlay muted={muted} />
+    <header className="header">
+      <div className="status" role="status">
+        <span className="connection-dot" aria-hidden="true" />
+        <span id="statusText">{busy ? "当前数字人使用中" : pending ? "正在连接" : "实时数字人咨询"}</span>
+        <span className="call-identity"><span id="callPersonName">{person.name}</span><span id="callPersonTitle">{person.title}</span></span>
+        <span id="callTime" aria-label="通话时长">{String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}</span>
+      </div>
+      <button className="icon-btn" aria-label={muted ? "开启播报声音" : "关闭播报声音"} aria-pressed={muted} onClick={() => setMuted(!muted)}>{muted ? <VolumeX /> : <Volume2 />}</button>
+    </header>
+    {connected && <>
+      <section className="conversation" aria-label="实时对话" data-speaker={latest?.role ?? "none"} data-activity={conversation.state}>
+        <div className="transcript-heading"><span className="transcript-speaker">{latest?.role === "user" ? "您" : person.name}</span><span className="transcript-state" role="status"><Wave />{labels[conversation.state]}</span></div>
+        <div className="messages" ref={messages} role="log" aria-live="polite">{latest ? <article className="message"><div className="bubble">{latest.text}</div></article> : <p className="transcript-placeholder">{conversation.state === "connecting" ? "正在建立语音连接，请稍候…" : "直接开口，即可开始咨询"}</p>}</div>
+      </section>
+      <footer className="composer realtime-composer">
+        <div className="auxiliary-actions">
+          <button className="auxiliary-button" aria-pressed={conversation.microphoneActive} onClick={() => void conversation.toggleMicrophone()} disabled={conversation.state === "connecting"}>{conversation.microphoneActive ? <Mic /> : <MicOff />}{conversation.microphoneActive ? "麦克风已开" : "开启麦克风"}</button>
+          <button className="auxiliary-button" onClick={conversation.interrupt} disabled={!['thinking', 'speaking'].includes(conversation.state)}><Square />打断回答</button>
+        </div>
+        <button className="hangup-btn" aria-label="立即结束通话" onClick={onDisconnect}><PhoneOff /><span>立即结束</span></button>
+        <p className="input-hint">{muted ? "播报声音已关闭 · 仍可直接开口提问" : "直接开口即可提问，回答中也可随时打断"}</p>
+      </footer>
+    </>}
+    {!connected && <section className="splash"><div className="splash-bottom">
+      <div className="assistant-caption">
+        <p className="intro-eyebrow">AI 数字人 · 实时语音咨询</p>
+        <div className="intro-heading"><h1>{person.name}</h1>{person.title && <span className="person-title">{person.title}</span>}</div>
+        <ul className="intro-badges">{person.badges.map(badge => <li key={badge}><span className="badge-star" aria-hidden="true">★</span>{badge}</li>)}</ul>
+        <div className="intro-affiliations">{person.affiliations.map(item => <p key={item.organization}><strong>{item.organization}</strong><span>{item.position}</span></p>)}</div>
+      </div>
+      <button className="primary-button" disabled={!access.presenceReady || busy || pending} onClick={() => { resumePlayback(); void onConnect(); }}><span className="enter-icon"><Mic /></span><span id="enterLabel">{busy ? "数字人使用中" : pending ? "连接中" : hasCalled ? "重新开始实时咨询" : "开始实时咨询"}</span><Wave className="enter-wave" /></button>
+      {busy && <button className="reclaim-button" disabled={access.reclaimPending} onClick={() => void access.reclaimInactive()}>{access.reclaimPending ? "正在检查" : "尝试释放闲置会话"}</button>}
+      <p className="enter-hint">{access.presenceReady ? `轻触按钮，即可与${person.name}${person.title}数字人语音对话` : "正在连接交互服务…"}</p>
+    </div></section>}
+    {blocked && connected && <button className="audio-unlock-button" onClick={resumePlayback}>开启声音</button>}
+    {error && <div className="toast" role="alert">{error}</div>}
+  </main>;
+}

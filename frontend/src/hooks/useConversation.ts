@@ -16,6 +16,13 @@ function makeId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;
 }
 
+function isHiddenDoubaoConnectionError(message: string): boolean {
+  return (
+    message.startsWith("豆包实时连接失败：") ||
+    (message.startsWith("后端尚未配置：") && message.includes("DOUBAO_"))
+  );
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let index = 0; index < bytes.length; index += 1) {
@@ -61,6 +68,8 @@ export function useConversation(
   const microphoneSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const silentGainRef = useRef<GainNode | null>(null);
   const avatarSessionIdRef = useRef(avatarSessionId);
+  const microphoneGeneration = useRef(0);
+  const microphonePending = useRef(false);
 
   const [state, setState] = useState<SessionState>("connecting");
   const [transcript, setTranscript] = useState<TranscriptItem[]>([]);
@@ -69,6 +78,8 @@ export function useConversation(
   const [microphoneActive, setMicrophoneActive] = useState(false);
 
   const releaseMicrophone = useCallback(() => {
+    microphoneGeneration.current += 1;
+    microphonePending.current = false;
     processorRef.current?.disconnect();
     microphoneSourceRef.current?.disconnect();
     silentGainRef.current?.disconnect();
@@ -85,6 +96,9 @@ export function useConversation(
       setState("connecting");
       return;
     }
+    setTranscript([]);
+    assistantItemByTurn.current.clear();
+    setMetrics(null);
 
     let disposed = false;
     let reconnectTimer: number | null = null;
@@ -102,6 +116,7 @@ export function useConversation(
 
     async function connect() {
       try {
+        let hideSocketConnectionError = false;
         const sessionId = await createSession(clientId);
         if (disposed) {
           await deleteSession(sessionId);
@@ -177,12 +192,24 @@ export function useConversation(
           }
           if (event.type === "error") {
             releaseMicrophone();
-            setError(event.message ?? "实时语音发生未知错误");
+            const message = event.message ?? "实时语音发生未知错误";
+            if (isHiddenDoubaoConnectionError(message)) {
+              hideSocketConnectionError = true;
+              setError(null);
+              setState("connecting");
+              return;
+            }
+            setError(message);
             setState("error");
           }
         };
 
         socket.onerror = () => {
+          if (hideSocketConnectionError) {
+            setError(null);
+            setState("connecting");
+            return;
+          }
           setError("实时语音 WebSocket 连接失败，请确认后端已经启动。");
           setState("error");
         };
@@ -241,12 +268,16 @@ export function useConversation(
   }, [avatarSessionId]);
 
   const startMicrophone = useCallback(async (): Promise<boolean> => {
+    if (mediaStreamRef.current) return true;
+    if (microphonePending.current) return false;
     const socket = socketRef.current;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       setError("实时语音连接尚未就绪");
       return false;
     }
 
+    const generation = ++microphoneGeneration.current;
+    microphonePending.current = true;
     try {
       let context = audioContextRef.current;
       if (!context || context.state === "closed") {
@@ -262,6 +293,10 @@ export function useConversation(
           autoGainControl: true,
         },
       });
+      if (generation !== microphoneGeneration.current || socketRef.current !== socket || socket.readyState !== WebSocket.OPEN) {
+        stream.getTracks().forEach(track => track.stop());
+        return false;
+      }
       mediaStreamRef.current = stream;
       const source = context.createMediaStreamSource(stream);
       const processor = context.createScriptProcessor(4096, 1, 1);
@@ -291,6 +326,7 @@ export function useConversation(
       setState("listening");
       return true;
     } catch (microphoneError) {
+      if (generation !== microphoneGeneration.current) return false;
       releaseMicrophone();
       setError(
         microphoneError instanceof Error
@@ -299,6 +335,8 @@ export function useConversation(
       );
       setState("error");
       return false;
+    } finally {
+      if (generation === microphoneGeneration.current) microphonePending.current = false;
     }
   }, [releaseMicrophone]);
 
@@ -327,6 +365,8 @@ export function useConversation(
     metrics,
     error,
     microphoneActive,
+    startMicrophone,
+    stopMicrophone,
     toggleMicrophone,
     interrupt,
   };
