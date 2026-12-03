@@ -38,6 +38,30 @@ def test_interval_two_distributes_four_keyframes_across_batch(monkeypatch) -> No
     assert module._keyframe_indices(8, 1) == tuple(range(8))
 
 
+def test_preload_disables_face_detector_benchmark_even_for_cached_runtime(monkeypatch):
+    module = _load_module(monkeypatch)
+    monkeypatch.setenv("LIVETALKING_GFPGAN", "1")
+    cudnn = types.SimpleNamespace(benchmark=True)
+    module.torch.backends = types.SimpleNamespace(cudnn=cudnn)
+    runtime = object()
+    def cached_runtime():
+        assert cudnn.benchmark is False
+        return runtime
+    monkeypatch.setattr(module, "_get_shared_runtime", cached_runtime)
+    assert module.preload_realtime_gfpgan() is runtime
+    cudnn.benchmark = True
+    assert module.preload_realtime_gfpgan() is runtime
+
+
+def test_disabled_enhancer_does_not_change_cudnn(monkeypatch):
+    module = _load_module(monkeypatch)
+    monkeypatch.setenv("LIVETALKING_GFPGAN", "0")
+    cudnn = types.SimpleNamespace(benchmark=True)
+    module.torch.backends = types.SimpleNamespace(cudnn=cudnn)
+    assert module.preload_realtime_gfpgan() is None
+    assert cudnn.benchmark is True
+
+
 def test_interpolation_preserves_current_frame_and_blends_residual(monkeypatch) -> None:
     module = _load_module(monkeypatch)
     enhancer = module.RealtimeGFPGANEnhancer.__new__(

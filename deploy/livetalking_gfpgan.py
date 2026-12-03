@@ -245,6 +245,14 @@ def preload_realtime_gfpgan() -> _SharedGFPGANRuntime | None:
     """Load and warm the shared model during service startup when enabled."""
     if not _enabled("LIVETALKING_GFPGAN", "0"):
         return None
+    # FaceAlignment enables this process-wide flag during import. cuDNN's
+    # search cache does not carry over to fresh session threads: their first
+    # restoration can spend >10s benchmarking despite startup warmup. Keep
+    # heuristic selection enabled for the entire realtime process rather than
+    # temporarily changing a global flag while other CUDA threads are running.
+    if torch.backends.cudnn.benchmark:
+        torch.backends.cudnn.benchmark = False
+        logger.info("Realtime GFPGAN: disabled cuDNN benchmark for session latency")
     try:
         return _get_shared_runtime()
     except Exception:
