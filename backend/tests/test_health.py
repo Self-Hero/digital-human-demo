@@ -39,7 +39,7 @@ def test_ready_reports_dependencies(monkeypatch) -> None:
     assert response.json()["status"] == "ready"
 
 
-def test_livetalking_readiness_follows_redirects(monkeypatch) -> None:
+def test_livetalking_readiness_uses_internal_diagnostics(monkeypatch) -> None:
     class FakeResponse:
         def raise_for_status(self) -> None:
             return None
@@ -56,7 +56,7 @@ def test_livetalking_readiness_follows_redirects(monkeypatch) -> None:
             return None
 
         async def get(self, url: str) -> FakeResponse:
-            assert url.endswith("/")
+            assert url.endswith("/api/admin/sessions")
             return FakeResponse()
 
     monkeypatch.setattr(health_routes.httpx, "AsyncClient", FakeAsyncClient)

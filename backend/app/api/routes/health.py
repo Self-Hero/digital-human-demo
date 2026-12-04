@@ -48,7 +48,9 @@ async def _livetalking_ready() -> tuple[bool, str | None]:
     settings = get_settings()
     try:
         async with httpx.AsyncClient(timeout=2.0, follow_redirects=True) as client:
-            response = await client.get(f"{settings.livetalking_base_url.rstrip('/')}/")
+            response = await client.get(
+                f"{settings.livetalking_base_url.rstrip('/')}/api/admin/sessions"
+            )
             response.raise_for_status()
     except httpx.HTTPError as exc:
         return False, str(exc)

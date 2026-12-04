@@ -166,7 +166,7 @@ done < <(systemctl list-units --type=service --state=active \
 echo "Waiting for LiveTalking to load the model and listen on port 8010..."
 AVATAR_READY=0
 for _ in {1..120}; do
-  if curl --fail --silent --max-time 2 http://127.0.0.1:8010/ >/dev/null; then
+  if curl --fail --silent --max-time 2 http://127.0.0.1:8010/api/admin/sessions >/dev/null; then
     AVATAR_READY=1
     break
   fi
