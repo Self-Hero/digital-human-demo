@@ -560,6 +560,9 @@ cp "${PROJECT_DIR}/deploy/livetalking_gfpgan.py" \
   "${PROJECT_DIR}/backend/scripts/configure_livetalking_session_security.py" \
   --livetalking-dir "${LIVETALKING_DIR}"
 "${BACKEND_PY}" \
+  "${PROJECT_DIR}/backend/scripts/configure_livetalking_request_guard.py" \
+  --livetalking-dir "${LIVETALKING_DIR}"
+"${BACKEND_PY}" \
   "${PROJECT_DIR}/backend/scripts/configure_livetalking_gfpgan.py" \
   --livetalking-dir "${LIVETALKING_DIR}"
 "${BACKEND_PY}" \
@@ -671,6 +674,8 @@ server {
     }
 
     location /avatar-api/ {
+        # Public clients only need negotiation, events and session cleanup.
+        if (\$uri !~ "^/avatar-api/(offer|sse|session/[A-Za-z0-9][A-Za-z0-9._-]{0,63})$") { return 403; }
         rewrite ^/avatar-api/(.*)\$ /\$1 break;
         proxy_pass http://127.0.0.1:8010;
         proxy_http_version 1.1;
