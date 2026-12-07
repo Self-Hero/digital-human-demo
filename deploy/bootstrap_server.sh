@@ -569,6 +569,9 @@ cp "${PROJECT_DIR}/deploy/livetalking_gfpgan.py" \
   "${PROJECT_DIR}/backend/scripts/configure_livetalking_batch_seams.py" \
   --livetalking-dir "${LIVETALKING_DIR}"
 "${BACKEND_PY}" \
+  "${PROJECT_DIR}/backend/scripts/configure_livetalking_inference_preroll.py" \
+  --livetalking-dir "${LIVETALKING_DIR}"
+"${BACKEND_PY}" \
   "${PROJECT_DIR}/backend/scripts/configure_livetalking_frame_transitions.py" \
   --livetalking-dir "${LIVETALKING_DIR}"
 "${BACKEND_PY}" "${PROJECT_DIR}/backend/scripts/configure_livetalking_video.py" \
