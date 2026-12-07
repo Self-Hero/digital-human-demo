@@ -1,6 +1,13 @@
 # 马新强闭嘴待机柔化试用
 
-## 当前线上：v4（2026-12-07 22:11）
+## 当前线上：v5（2026-12-07）
+
+- 用户反馈v4嘴部模糊，已撤掉模糊处理与静音模型口周拼合。使用原片闭嘴帧，仅对上唇胡青、下唇下方皮肤做局部色调和亮度修正。
+- 不对输出做模糊；只平滑计算色调修正量。原片唇线及保护区域像素保持不变，保留原有皮肤细节。250帧全部校验保护区域与原片一致。
+- 线上待机帧目录 `data/avatars/maxinqiang/idle_debeard_v5`，前端public/dist待机MP4同步替换。模型说话参数及首句准备修复未变。
+- 回退v4备份：`/data/parameter-backups/maxinqiang-idle-v5-AegXYJzx/`。生成脚本：本地 `artifacts/make-ma-idle-debeard.py`，远端 `/tmp/make-ma-idle-debeard.py`；对照 `artifacts/ma-idle-debeard-v5.jpg`。
+
+## 已替换：v4（2026-12-07 22:11）
 
 - v1 的轻微柔化被用户确认不足，已替换。当前目录为 `data/avatars/maxinqiang/idle_matched_v4`，仍通过同一个独立 systemd 配置启用。
 - 使用当前 MuseTalk、GFPGAN 和口周合成参数离线生成250帧静音参考。静音预测仍有微张嘴，不能直接作为闭嘴待机。
