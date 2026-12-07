@@ -1,4 +1,5 @@
 import asyncio
+import time
 from dataclasses import dataclass, field
 from uuid import uuid4
 
@@ -12,6 +13,8 @@ class SessionRuntime:
     current_turn_id: str | None = None
     current_task: asyncio.Task[None] | None = None
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    created_at: float = field(default_factory=time.monotonic)
+    connected: bool = False
 
 
 class SessionManager:
@@ -22,8 +25,25 @@ class SessionManager:
     async def create(self, client_id: str | None = None) -> SessionRuntime:
         session = SessionRuntime(session_id=str(uuid4()), client_id=client_id)
         self._sessions[session.session_id] = session
-        await self._avatar.start(session.session_id)
+        try:
+            await self._avatar.start(session.session_id)
+        except BaseException:
+            self._sessions.pop(session.session_id, None)
+            raise
         return session
+
+    def claim(self, session_id: str) -> bool:
+        session = self.get(session_id)
+        if session is None or session.connected:
+            return False
+        session.connected = True
+        return True
+
+    async def expire_unconnected(self, timeout: float = 60.0) -> None:
+        now = time.monotonic()
+        for session_id, session in list(self._sessions.items()):
+            if not session.connected and now - session.created_at >= timeout:
+                await self.remove(session_id)
 
     def get(self, session_id: str) -> SessionRuntime | None:
         return self._sessions.get(session_id)
@@ -46,8 +66,10 @@ class SessionManager:
         session = self._sessions.pop(session_id, None)
         if session is None:
             return False
-        await self.interrupt(session)
-        await self._avatar.stop(session_id)
+        try:
+            await self.interrupt(session)
+        finally:
+            await self._avatar.stop(session_id)
         return True
 
     async def close_all(self) -> None:

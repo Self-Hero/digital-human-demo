@@ -38,20 +38,22 @@ async def session_realtime(websocket: WebSocket, session_id: str) -> None:
         await websocket.close(code=4404, reason="Session not found")
         return
 
-    await websocket.accept()
-
     async def on_activity(active: bool) -> None:
         session = container.sessions.get(session_id)
         if session is not None and session.client_id:
             await container.access.mark_activity(session.client_id, active)
 
-    try:
-        bridge = create_realtime_bridge(get_settings(), on_activity)
-    except ValueError as exc:
-        await websocket.send_json({"type": "error", "message": str(exc)})
-        await container.sessions.remove(session_id)
+    if not container.sessions.claim(session_id):
+        await websocket.close(code=4409, reason="Session already connected")
         return
     try:
+        await websocket.accept()
+        try:
+            bridge = create_realtime_bridge(get_settings(), on_activity)
+        except ValueError as exc:
+            await websocket.send_json({"type": "error", "message": str(exc)})
+            await websocket.close(code=1011)
+            return
         await bridge.run(websocket)
     finally:
         await container.sessions.remove(session_id)
@@ -82,16 +84,18 @@ async def session_events(websocket: WebSocket, session_id: str) -> None:
         await websocket.close(code=4404, reason="Session not found")
         return
 
-    await websocket.accept()
-
     async def send(event: dict[str, Any]) -> None:
         async with session.send_lock:
             await websocket.send_json(event)
 
-    await send({"type": "session.ready", "sessionId": session_id})
-    await send({"type": "session.state", "state": "idle"})
+    if not container.sessions.claim(session_id):
+        await websocket.close(code=4409, reason="Session already connected")
+        return
 
     try:
+        await websocket.accept()
+        await send({"type": "session.ready", "sessionId": session_id})
+        await send({"type": "session.state", "state": "idle"})
         while True:
             message = await websocket.receive_json()
             message_type = message.get("type")
@@ -132,3 +136,5 @@ async def session_events(websocket: WebSocket, session_id: str) -> None:
             await send({"type": "error", "message": "会话连接发生异常"})
         except Exception:
             pass
+    finally:
+        await container.sessions.remove(session_id)

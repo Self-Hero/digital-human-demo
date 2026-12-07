@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
+
+type OutputElement = HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+
+export function AudioDevices({ audio, inputId, selectInput, microphoneActive }: {
+  audio: RefObject<HTMLAudioElement>;
+  inputId: string;
+  selectInput: (id: string) => void;
+  microphoneActive: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const mounted = useRef(true);
+  const outputQueue = useRef<Promise<void>>(Promise.resolve());
+  const [outputId, setOutputId] = useState(() => {
+    try { return localStorage.getItem('audio-output-device') || ''; } catch { return ''; }
+  });
+  const supportsOutput = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+
+  useEffect(() => {
+    mounted.current = true;
+    const refresh = async () => {
+      try {
+        const list = await navigator.mediaDevices.enumerateDevices();
+        if (mounted.current) setDevices(list);
+      } catch { if (mounted.current) setError('无法读取设备列表，请检查浏览器权限'); }
+    };
+    if (navigator.mediaDevices) {
+      void refresh();
+      navigator.mediaDevices.addEventListener('devicechange', refresh);
+    }
+    return () => { mounted.current = false; navigator.mediaDevices?.removeEventListener('devicechange', refresh); };
+  }, [microphoneActive]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const element = audio.current as OutputElement | null;
+    if (!element?.setSinkId) return;
+    outputQueue.current = outputQueue.current.then(async () => {
+      if (cancelled) return;
+      try { await element.setSinkId!(outputId); }
+      catch {
+        if (cancelled) return;
+        setError(outputId ? '所选播放设备不可用，正在尝试系统默认输出，请确认能听到声音' : '无法设置播放设备，请在系统声音设置中选择音响');
+        if (outputId) {
+          setOutputId('');
+          try { localStorage.removeItem('audio-output-device'); } catch { /* Optional persistence. */ }
+        }
+      }
+    });
+    return () => { cancelled = true; };
+  }, [audio, outputId]);
+
+  const authorize = async () => {
+    setLoading(true); setError('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach(track => track.stop());
+      const list = await navigator.mediaDevices.enumerateDevices();
+      if (mounted.current) setDevices(list);
+    } catch { if (mounted.current) setError('请允许麦克风权限，并确认设备已连接'); }
+    finally { if (mounted.current) setLoading(false); }
+  };
+  const options = (kind: MediaDeviceKind) => devices.filter(d => d.kind === kind && d.deviceId && !['default', 'communications'].includes(d.deviceId));
+
+  return <div className="audio-devices">
+    <button className="auxiliary-button" aria-expanded={open} aria-controls="audio-device-panel" onClick={() => setOpen(!open)}>音频设备</button>
+    {open && <section id="audio-device-panel" className="audio-device-panel" aria-label="音频设备设置">
+      <label>收音设备<select value={inputId} disabled={microphoneActive} onChange={e => { selectInput(e.target.value); setError(''); }}>
+        <option value="">系统默认（建议显示器麦克风）</option>
+        {inputId && !options('audioinput').some(d => d.deviceId === inputId) && <option value={inputId}>之前选择的设备（未连接或未授权）</option>}
+        {options('audioinput').map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `麦克风 ${i + 1}`}</option>)}
+      </select></label>
+      <label>播放设备<select value={outputId} disabled={!supportsOutput} onChange={e => {
+        setOutputId(e.target.value); setError('');
+        try { localStorage.setItem('audio-output-device', e.target.value); } catch { /* Optional persistence. */ }
+      }}>
+        <option value="">系统默认（建议显示器音响）</option>
+        {outputId && !options('audiooutput').some(d => d.deviceId === outputId) && <option value={outputId}>之前选择的播放设备</option>}
+        {options('audiooutput').map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `扬声器 ${i + 1}`}</option>)}
+      </select></label>
+      <p>{microphoneActive ? '先关闭麦克风，再切换收音设备，选好后重新开启。' : '首次使用请选显示器的麦克风和音响；选择会保存在此浏览器。'}</p>
+      {!supportsOutput && <p>此浏览器不支持选择音响，请在系统声音设置中切换。</p>}
+      <button className="auxiliary-button" disabled={loading || microphoneActive} onClick={() => void authorize()}>{loading ? '正在读取…' : '授权并刷新设备'}</button>
+      {error && <p role="alert">{error}</p>}
+    </section>}
+  </div>;
+}

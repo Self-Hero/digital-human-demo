@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PhoneOff, Square, Volume2, VolumeX } from "lucide-react";
 import { appPath } from "../appPath";
 import { currentPersona } from "../personas";
+import { AudioDevices } from './AudioDevices';
+import { userFacingError } from '../userFacingError';
 import type { useAvatarSession } from "../hooks/useAvatarSession";
 import type { useConversation } from "../hooks/useConversation";
 import type { useConversationAccess } from "../hooks/useConversationAccess";
@@ -33,7 +35,7 @@ export function ConsultationV2({ avatar, conversation, access, onConnect, onDisc
   const [seconds, setSeconds] = useState(0);
   const [hasCalled, setHasCalled] = useState(false);
   const latest = conversation.transcript.at(-1);
-  const error = access.error ?? avatar.error ?? (connected ? conversation.error : null);
+  const error = userFacingError(access.error ?? avatar.error ?? (connected ? conversation.error : null));
   const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || "avatar-poster.jpg");
   const configuredIdle = import.meta.env.VITE_AVATAR_IDLE_IMAGE;
   const showIdle = !!configuredIdle && connected && !avatar.playbackSpeaking && conversation.state !== "speaking";
@@ -93,6 +95,7 @@ export function ConsultationV2({ avatar, conversation, access, onConnect, onDisc
         <span className="call-identity"><span id="callPersonName">{person.name}</span><span id="callPersonTitle">{person.title}</span></span>
         <span id="callTime" aria-label="通话时长">{String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}</span>
       </div>
+      <AudioDevices audio={audio} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
       <button className="icon-btn" aria-label={muted ? "开启播报声音" : "关闭播报声音"} aria-pressed={muted} onClick={() => setMuted(!muted)}>{muted ? <VolumeX /> : <Volume2 />}</button>
     </header>
     {connected && <>

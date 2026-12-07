@@ -70,6 +70,9 @@ export function useConversation(
   const avatarSessionIdRef = useRef(avatarSessionId);
   const microphoneGeneration = useRef(0);
   const microphonePending = useRef(false);
+  const [inputDeviceId, setInputDeviceId] = useState(() => {
+    try { return localStorage.getItem('audio-input-device') || ''; } catch { return ''; }
+  });
 
   const [state, setState] = useState<SessionState>("connecting");
   const [transcript, setTranscript] = useState<TranscriptItem[]>([]);
@@ -127,7 +130,9 @@ export function useConversation(
         socketRef.current = socket;
 
         socket.onmessage = (message) => {
-          const event = JSON.parse(message.data) as ServerEvent;
+          if (disposed || socketRef.current !== socket) return;
+          let event: ServerEvent;
+          try { event = JSON.parse(message.data) as ServerEvent; } catch { return; }
 
           if (event.type === "realtime.ready") {
             reconnectAttempt = 0;
@@ -205,6 +210,7 @@ export function useConversation(
         };
 
         socket.onerror = () => {
+          if (disposed || socketRef.current !== socket) return;
           if (hideSocketConnectionError) {
             setError(null);
             setState("connecting");
@@ -225,6 +231,10 @@ export function useConversation(
           scheduleReconnect();
         };
       } catch (connectionError) {
+        if (disposed) return;
+        const abandoned = sessionIdRef.current;
+        sessionIdRef.current = null;
+        if (abandoned) void deleteSession(abandoned).catch(() => undefined);
         setError(
           connectionError instanceof Error
             ? connectionError.message
@@ -241,7 +251,9 @@ export function useConversation(
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       releaseMicrophone();
       socketRef.current?.close();
+      socketRef.current = null;
       void audioContextRef.current?.close();
+      audioContextRef.current = null;
       const sessionId = sessionIdRef.current;
       sessionIdRef.current = null;
       if (sessionId) {
@@ -287,6 +299,7 @@ export function useConversation(
       await context.resume();
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
+          ...(inputDeviceId ? { deviceId: { exact: inputDeviceId } } : {}),
           channelCount: 1,
           echoCancellation: true,
           noiseSuppression: true,
@@ -298,6 +311,14 @@ export function useConversation(
         return false;
       }
       mediaStreamRef.current = stream;
+      stream.getAudioTracks().forEach(track => {
+        track.onended = () => {
+          if (mediaStreamRef.current !== stream) return;
+          releaseMicrophone();
+          setError('收音设备已断开，请选择设备后重新开启麦克风');
+          setState('idle');
+        };
+      });
       const source = context.createMediaStreamSource(stream);
       const processor = context.createScriptProcessor(4096, 1, 1);
       const silentGain = context.createGain();
@@ -306,6 +327,12 @@ export function useConversation(
       processor.onaudioprocess = (audioEvent) => {
         const activeSocket = socketRef.current;
         if (!activeSocket || activeSocket.readyState !== WebSocket.OPEN) return;
+        if (activeSocket.bufferedAmount > 256_000) {
+          releaseMicrophone();
+          setError('网络发送积压，已暂停收音，请网络恢复后重新开启麦克风');
+          setState('idle');
+          return;
+        }
         const pcm = downsampleToPcm16(
           audioEvent.inputBuffer.getChannelData(0),
           context.sampleRate,
@@ -328,16 +355,23 @@ export function useConversation(
     } catch (microphoneError) {
       if (generation !== microphoneGeneration.current) return false;
       releaseMicrophone();
-      setError(
-        microphoneError instanceof Error
-          ? `无法使用麦克风：${microphoneError.message}`
-          : "无法使用麦克风",
-      );
+      const name = microphoneError instanceof Error ? microphoneError.name : '';
+      setError(name === 'NotAllowedError'
+        ? '请允许麦克风权限后重试'
+        : ['NotFoundError', 'OverconstrainedError'].includes(name)
+          ? '未找到所选麦克风，请在音频设备中重新选择'
+          : '麦克风无法使用，请检查设备连接或是否被其他程序占用');
       setState("error");
       return false;
     } finally {
       if (generation === microphoneGeneration.current) microphonePending.current = false;
     }
+  }, [releaseMicrophone, inputDeviceId]);
+
+  const selectInputDevice = useCallback((id: string) => {
+    releaseMicrophone();
+    setInputDeviceId(id);
+    try { localStorage.setItem('audio-input-device', id); } catch { /* Storage may be disabled. */ }
   }, [releaseMicrophone]);
 
   const stopMicrophone = useCallback(() => {
@@ -365,6 +399,8 @@ export function useConversation(
     metrics,
     error,
     microphoneActive,
+    inputDeviceId,
+    selectInputDevice,
     startMicrophone,
     stopMicrophone,
     toggleMicrophone,

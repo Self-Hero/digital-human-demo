@@ -16,16 +16,21 @@ export default function App() {
   const { acquire, release } = access;
   const { connect, disconnect } = avatar;
   const connectionGeneration = useRef(0);
+  const connectPending = useRef(false);
   const { stopMicrophone } = conversation;
 
   const connectAvatar = useCallback(async () => {
-    const generation = ++connectionGeneration.current;
-    if (!(await acquire())) return;
-    if (generation !== connectionGeneration.current || document.hidden) { await release(); return; }
-    if (!(await connect()) || generation !== connectionGeneration.current || document.hidden) {
-      disconnect();
-      await release();
-    }
+    if (connectPending.current) return;
+    connectPending.current = true;
+    try {
+      const generation = ++connectionGeneration.current;
+      if (!(await acquire())) return;
+      if (generation !== connectionGeneration.current || document.hidden) { await release(); return; }
+      if (!(await connect()) || generation !== connectionGeneration.current || document.hidden) {
+        disconnect();
+        await release();
+      }
+    } finally { connectPending.current = false; }
   }, [acquire, connect, disconnect, release]);
 
   const disconnectAvatar = useCallback(() => {

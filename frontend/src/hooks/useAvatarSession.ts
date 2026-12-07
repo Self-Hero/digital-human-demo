@@ -109,11 +109,13 @@ export function useAvatarSession() {
     peer.addTransceiver("video", { direction: "recvonly" });
     peer.addTransceiver("audio", { direction: "recvonly" });
     peer.addEventListener("track", (event) => {
+      if (peerRef.current !== peer) return;
       const stream = event.streams[0] ?? new MediaStream([event.track]);
       if (event.track.kind === "video") setVideoStream(stream);
       if (event.track.kind === "audio") setAudioStream(stream);
     });
     peer.addEventListener("connectionstatechange", () => {
+      if (peerRef.current !== peer) return;
       if (peer.connectionState === "connected") {
         clearDisconnectTimer();
         setConnectionState("connected");
@@ -154,12 +156,16 @@ export function useAvatarSession() {
       }
     });
 
+    let allocatedSessionId: string | null = null;
     try {
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
       if (peer.iceGatheringState !== "complete") {
         await new Promise<void>((resolve) => {
-          const timeout = window.setTimeout(resolve, 5_000);
+          const timeout = window.setTimeout(() => {
+            peer.removeEventListener("icegatheringstatechange", handleChange);
+            resolve();
+          }, 5_000);
           const handleChange = () => {
             if (peer.iceGatheringState === "complete") {
               window.clearTimeout(timeout);
@@ -171,6 +177,7 @@ export function useAvatarSession() {
         });
       }
 
+      if (peerRef.current !== peer) return false;
       const offerController = new AbortController();
       const offerTimeout = window.setTimeout(
         () => offerController.abort(),
@@ -202,6 +209,11 @@ export function useAvatarSession() {
         sessionid?: string | number;
         msg?: string;
       };
+      allocatedSessionId = answer.sessionid == null ? null : String(answer.sessionid);
+      if (peerRef.current !== peer) {
+        releaseAvatarSession(allocatedSessionId);
+        return false;
+      }
       if (!response.ok) {
         throw new Error(answer.msg ?? `HTTP ${response.status}`);
       }
@@ -210,6 +222,10 @@ export function useAvatarSession() {
       }
 
       await peer.setRemoteDescription({ type: answer.type, sdp: answer.sdp });
+      if (peerRef.current !== peer) {
+        releaseAvatarSession(allocatedSessionId);
+        return false;
+      }
       const nextSessionId =
         answer.sessionid == null ? null : String(answer.sessionid);
       sessionIdRef.current = nextSessionId;
@@ -221,6 +237,7 @@ export function useAvatarSession() {
       const eventSource = new EventSource(eventUrl);
       eventSourceRef.current = eventSource;
       eventSource.onmessage = (event) => {
+        if (eventSourceRef.current !== eventSource) return;
         const status = avatarPlaybackStatus(event.data);
         if (status === "start") {
           if (idleTimerRef.current !== null) {
@@ -241,9 +258,11 @@ export function useAvatarSession() {
       };
       return true;
     } catch (cause) {
+      releaseAvatarSession(allocatedSessionId);
+      if (peerRef.current !== peer) { peer.close(); return false; }
       clearDisconnectTimer();
-      peer.close();
       peerRef.current = null;
+      peer.close();
       releaseAvatarSession(sessionIdRef.current);
       sessionIdRef.current = null;
       setConnectionState("failed");
@@ -261,7 +280,9 @@ export function useAvatarSession() {
     () => () => {
       stopPlaybackEvents();
       clearDisconnectTimer();
-      peerRef.current?.close();
+      const peer = peerRef.current;
+      peerRef.current = null;
+      peer?.close();
       releaseAvatarSession(sessionIdRef.current);
       sessionIdRef.current = null;
     },

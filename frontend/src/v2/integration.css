@@ -11,3 +11,11 @@ body { background: #0b1220; }
 .realtime-app .toast { z-index: 12; max-width: calc(100% - 2rem); }
 .realtime-app .realtime-composer { gap: .65rem; padding-top: .75rem; }
 @media (min-width: 768px) { .realtime-app { max-width: min(56.25dvh, 36rem); } }
+.audio-devices { margin-left: auto; flex-shrink: 0; }
+.audio-device-panel { position: absolute; right: 0; top: calc(100% + 12px); width: min(340px, calc(100vw - 36px)); max-height: 70vh; overflow-y: auto; padding: 18px; border-radius: 16px; background: #fff; color: #26343a; box-shadow: 0 8px 32px #0003; z-index: 50; text-align: left; }
+.audio-device-panel label { display: block; margin-bottom: 12px; font-size: 14px; }
+.audio-device-panel select { display: block; width: 100%; margin-top: 6px; padding: 10px; border: 1px solid #ccd5d9; border-radius: 8px; background: #fff; color: #26343a; }
+.audio-device-panel p { font-size: 13px; line-height: 1.5; margin: 10px 0; }
+.audio-device-panel button { color: #26343a; }
+.audio-device-panel { box-sizing: border-box; max-width: 100%; }
+.realtime-app .header > .icon-btn { margin-left: 8px; flex-shrink: 0; }

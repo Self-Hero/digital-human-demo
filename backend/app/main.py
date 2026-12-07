@@ -1,4 +1,6 @@
 from contextlib import asynccontextmanager
+import asyncio
+import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,8 +14,21 @@ from app.core.config import get_settings
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    yield
-    await container.sessions.close_all()
+    async def reap_unconnected():
+        while True:
+            await asyncio.sleep(15)
+            try:
+                await container.sessions.expire_unconnected()
+            except Exception:
+                logging.getLogger(__name__).exception("Unconnected session cleanup failed")
+
+    reaper = asyncio.create_task(reap_unconnected())
+    try:
+        yield
+    finally:
+        reaper.cancel()
+        await asyncio.gather(reaper, return_exceptions=True)
+        await container.sessions.close_all()
 
 
 settings = get_settings()
