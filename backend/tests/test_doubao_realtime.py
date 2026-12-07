@@ -102,7 +102,7 @@ def test_legacy_headers_and_session_contract() -> None:
         "sample_rate": 24_000,
     }
     assert session["dialog"]["character_manifest"] == "沉稳可靠"
-    assert session["dialog"]["extra"]["input_mod"] == "audio"
+    assert session["dialog"]["extra"]["input_mod"] == "keep_alive"
 
 
 def test_binary_audio_response_is_decoded() -> None:
@@ -114,6 +114,35 @@ def test_binary_audio_response_is_decoded() -> None:
     assert message.message_type == SERVER_ACK
     assert message.session_id == "test-session"
     assert message.payload == pcm
+
+
+def test_wake_greeting_is_a_text_query_and_confirmation_is_not_assistant_speech():
+    async def scenario():
+        bridge = DoubaoRealtimeBridge(Settings(_env_file=None))
+        events, sent = [], []
+        class Browser:
+            messages = iter([{'type': 'user.text', 'text': '马新强院士你好，请介绍一下自己'},
+                             {'type': 'realtime.stop'}])
+            async def receive_json(self):
+                return next(self.messages)
+        class Upstream:
+            async def send(self, data):
+                sent.append(data)
+        async def send(event):
+            events.append(event)
+        sink = FakeAudioSink()
+        await bridge._forward_browser(Browser(), Upstream(), send, sink)
+        assert len(sent) == 1
+        frame = sent[0]
+        assert int.from_bytes(frame[4:8], 'big') == 501
+        session_length = int.from_bytes(frame[8:12], 'big')
+        payload = json.loads(gzip.decompress(frame[16 + session_length:]))
+        assert payload == {'content': '马新强院士你好，请介绍一下自己'}
+        assert [e['type'] for e in events] == ['turn.started', 'transcript.user', 'session.state']
+        assert events[1]['text'] == payload['content']
+        await bridge._forward_upstream(FakeUpstream([server_message(event=553, payload={'content': '用户问候'})]), send, sink)
+        assert not any(e['type'].startswith('assistant.') for e in events)
+    asyncio.run(scenario())
 
 
 def test_upstream_events_are_mapped_to_browser_and_livetalking() -> None:

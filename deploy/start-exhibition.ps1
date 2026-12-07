@@ -38,6 +38,7 @@ $arguments = @(
     "--user-data-dir=`"$profile`"",
     "--host-resolver-rules=`"MAP speech.platform.bing.com $speechAddress`"",
     '--no-first-run', '--start-maximized', '--new-window',
+    '--autoplay-policy=no-user-gesture-required',
     "https://digitalman.markyin.com:8443/$Persona/"
 )
 Start-Process -FilePath $edge -ArgumentList $arguments

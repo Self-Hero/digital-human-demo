@@ -429,13 +429,13 @@ export function useConversation(
     socket.send(JSON.stringify({ type: "turn.interrupt" }));
   }, []);
 
-  const wakeConversation = useCallback(async () => {
+  const wakeConversation = useCallback(async (text: string) => {
     const socket = socketRef.current;
     if (!readyRef.current || activeRef.current || socket?.readyState !== WebSocket.OPEN) return;
     setTranscript([]); assistantItemByTurn.current.clear();
     lastUserVoiceAt.current = Date.now(); userSpeaking.current = false;
     activeRef.current = true; setActive(true);
-    socket.send(JSON.stringify({ type: 'conversation.start' }));
+    socket.send(JSON.stringify({ type: 'conversation.start', text }));
     socket.send(JSON.stringify({ type: 'playback.state', playing: playbackRef.current }));
   }, []);
 

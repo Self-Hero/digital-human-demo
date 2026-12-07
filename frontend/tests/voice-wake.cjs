@@ -7,11 +7,11 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  const page = await browser.newPage({ viewport:{width:390,height:844} });
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(() => {
-   window.testState={requests:[], sends:[], recognitions:[], sockets:[], offset:0, tracksStopped:0};
+   window.testState={requests:[], sends:[], recognitions:[], sockets:[], offset:0, tracksStopped:0, micRequests:0};
    const realNow=Date.now;Date.now=()=>realNow()+window.testState.offset;
    navigator.permissions.query=async()=>({state:location.search.includes('permission=prompt')?'prompt':'granted',addEventListener(){},removeEventListener(){}});
    Object.defineProperty(navigator,'mediaDevices',{value:{
-     getUserMedia:async()=>({getTracks:()=>[{stop(){window.testState.tracksStopped++}}],getAudioTracks:()=>[{}]}),
+     getUserMedia:async()=>{window.testState.micRequests++;return {getTracks:()=>[{stop(){window.testState.tracksStopped++}}],getAudioTracks:()=>[{}]}},
      enumerateDevices:async()=>[],addEventListener(){},removeEventListener(){}
    }});
    window.AudioContext=class {state='running';sampleRate=48000;resume(){return Promise.resolve()}close(){return Promise.resolve()}createMediaStreamSource(){return {connect(){},disconnect(){}}}createScriptProcessor(){return {connect(){},disconnect(){}}}createGain(){return {gain:{value:0},connect(){},disconnect(){}}}};
@@ -20,7 +20,7 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
      abort(){this.active=false;this.onend?.()}
    };
    if(location.search.includes('unsupported')) { window.SpeechRecognition=undefined;window.webkitSpeechRecognition=undefined; }
-   window.say=text=>{const r=window.testState.recognitions.findLast(r=>r.active);if(!r)throw Error('No active wake listener');const result=[{transcript:text}];result.isFinal=true;r.onresult({resultIndex:0,results:[result]})};
+   window.say=(text,final=true)=>{const r=window.testState.recognitions.findLast(r=>r.active);if(!r)throw Error('No active wake listener');const result=[{transcript:text}];result.isFinal=final;r.onresult({resultIndex:0,results:[result]})};
    window.emit=e=>window.testState.sockets.filter(s=>s.url.includes('/realtime')&&s.readyState===1).forEach(s=>s.onmessage?.({data:JSON.stringify(e)}));
    window.WebSocket=class {
      static OPEN=1;readyState=1;bufferedAmount=0;
@@ -38,7 +38,7 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
    HTMLMediaElement.prototype.play=()=>Promise.resolve();
  });
  await page.route('**/api/v1/**',async route=>{
-   const req=route.request();await page.evaluate(r=>window.testState.requests.push(r),req.method()+' '+req.url());
+   const req=route.request();await page.evaluate(r=>window.testState.requests.push(r),req.method()+' '+req.url()).catch(()=>{});
    const owned=req.method()!=='DELETE';
    await route.fulfill({json:req.url().includes('/access/')?{onlineClients:1,conversationActive:owned,ownsConversation:owned}:{sessionId:'voice-test'}});
  });
@@ -54,6 +54,7 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  assert.equal(await page.locator('.stage-poster').isVisible(),false);
  assert.equal(await page.getByRole('button',{name:'开始实时咨询'}).count(),0);
  assert.equal(await page.getByRole('button',{name:'启用语音',exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:/开启.*声音|关闭播报声音/}).count(),0);
  assert.equal(await page.locator('main').getAttribute('data-media-connected'),'true');
  assert.equal(await page.evaluate(()=>window.testState.sends.some(s=>s.includes('input_audio.append'))),false);
  assert.equal(await page.evaluate(()=>window.testState.tracksStopped),0);
@@ -67,10 +68,15 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  await page.evaluate(()=>window.say('普通问题'));await page.waitForTimeout(300);
  assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),initialPosts);
  const phrase=await page.locator('.enter-hint').innerText();const name=[...phrase.matchAll(/“(.*?)”/g)].at(-1)[1];
- await page.evaluate(p=>window.say(p.replace('院士','，院士 ')),name);
+ await page.evaluate(p=>window.say(p,false),name);
+ await page.waitForTimeout(350);
+ assert.equal(await page.evaluate(()=>window.testState.sends.filter(s=>s.includes('conversation.start')).length),0);
+ const fullGreeting=name.replace('您好','你好')+'，请介绍一下自己';
+ await page.evaluate(p=>window.say(p),fullGreeting);
  await page.waitForSelector('.consulting');
  assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),initialPosts);
  assert.equal(await page.evaluate(()=>window.testState.sends.filter(s=>s.includes('conversation.start')).length),1);
+ assert.equal(await page.evaluate(()=>JSON.parse(window.testState.sends.find(s=>s.includes('conversation.start'))).text),fullGreeting);
  await page.waitForTimeout(300);
  assert.equal(await page.evaluate(()=>window.testState.recognitions.some(r=>r.active)),false);
  assert.equal(await page.getByRole('button',{name:'打断回答',exact:true}).count(),0);
@@ -91,10 +97,9 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  assert.equal(await page.locator('main').getAttribute('data-media-connected'),'true');
    assert.deepEqual(errors,[]);
  await page.goto(baseUrl+'?permission=prompt');
- await page.getByRole('button',{name:'启用语音',exact:true}).waitFor();
- assert.equal(await page.evaluate(()=>window.testState.recognitions.length),0);
- await page.getByRole('button',{name:'启用语音',exact:true}).click();
  await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
+ assert.equal(await page.evaluate(()=>window.testState.micRequests),1);
+ assert.equal(await page.getByRole('button',{name:'启用语音',exact:true}).count(),0);
  await page.evaluate(()=>window.testState.recognitions.findLast(r=>r.active).onerror({error:'network'}));
  await page.getByText('浏览器语音识别服务连接失败，暂时无法语音唤醒；请检查网络或更换浏览器').waitFor();
  assert.equal(await page.locator('.enter-hint').innerText().then(s=>s.includes('请说')),false);

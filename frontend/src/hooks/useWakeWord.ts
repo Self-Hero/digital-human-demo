@@ -13,15 +13,17 @@ export const normalizeWakeText = (value: string) => value.replace(/[\s\p{P}\p{S}
 export const matchesWakeText = (text: string, phrase: string) => {
   const normalized = normalizeWakeText(text);
   const full = normalizeWakeText(phrase);
-  return [full, full.replace('院士', '')].some(candidate => normalized.includes(candidate));
+  return [full, full.replace('院士', '')].flatMap(candidate => [candidate, candidate.replace('您好', '你好')])
+    .some(candidate => normalized.includes(candidate));
 };
 
-export function useWakeWord(phrase: string, enabled: boolean, onWake: () => Promise<void>) {
+export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: string) => Promise<void>) {
   const [authorized, setAuthorized] = useState(false);
   const [needsAction, setNeedsAction] = useState(false);
   const [message, setMessage] = useState('');
   const [listening, setListening] = useState(false);
   const [visible, setVisible] = useState(!document.hidden);
+  const permissionRequested = useRef(false);
   const callback = useRef(onWake); callback.current = onWake;
   const supported = !!constructor();
 
@@ -39,6 +41,7 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: () => Prom
       if (disposed) return;
       const granted = permission?.state === 'granted';
       setAuthorized(granted); setNeedsAction(!granted);
+      if (granted) setMessage('');
     };
     void navigator.permissions?.query({ name: 'microphone' as PermissionName }).then(p => {
       permission = p; update(); p.addEventListener('change', update);
@@ -54,6 +57,12 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: () => Prom
       setMessage(''); setNeedsAction(false); setAuthorized(true);
     } catch { setNeedsAction(true); setMessage('请在浏览器设置中允许麦克风权限后重试'); }
   }, []);
+
+  useEffect(() => {
+    if (!supported || !visible || !enabled || authorized || permissionRequested.current) return;
+    permissionRequested.current = true;
+    void enable();
+  }, [supported, visible, enabled, authorized, enable]);
 
   useEffect(() => {
     if (!supported || !enabled || !authorized || needsAction || !visible) return;
@@ -76,16 +85,19 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: () => Prom
         for (let i = event.resultIndex; i < event.results.length; i++) {
           failures = 0;
           const result = event.results[i];
-          if (!Array.from(result as ArrayLike<{ transcript: string }>).some(item => matchesWakeText(item.transcript, phrase))) {
+          const matched = Array.from(result as ArrayLike<{ transcript: string }>).find(item => matchesWakeText(item.transcript, phrase));
+          if (!matched) {
             if (result.isFinal) setMessage(`听到“${result[0].transcript}”，请说“${phrase}”`);
             continue;
           }
+          // Forward the complete utterance once, including any question after the greeting.
+          if (!result.isFinal) continue;
           if (waking || disposed) return;
           waking = true; setListening(false); instance.abort();
           // Allow the recognition microphone to release before the conversation starts.
           timer = window.setTimeout(() => {
             if (disposed) return;
-            void callback.current().finally(() => {
+            void callback.current(matched.transcript).finally(() => {
               if (!disposed) { waking = false; timer = window.setTimeout(start, 1500); }
             });
           }, 250);
@@ -99,7 +111,7 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: () => Prom
         if (event.error === 'aborted' || event.error === 'no-speech') return;
         failures++;
         if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) {
-          setNeedsAction(true); setMessage('语音监听未获允许，请检查麦克风权限并启用语音');
+          setNeedsAction(true); setMessage('请在浏览器中允许麦克风；若仍无法监听，请重新打开展厅入口');
         } else if (event.error === 'network') {
           setMessage('浏览器语音识别服务连接失败，暂时无法语音唤醒；请检查网络或更换浏览器');
         } else if (failures >= 3) {
@@ -122,7 +134,7 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: () => Prom
         }, 10000);
         instance.start();
       }
-      catch { setNeedsAction(true); setMessage('请点击启用语音，允许浏览器开始监听'); }
+      catch { setNeedsAction(true); setMessage('浏览器未允许自动监听，请重新打开展厅入口并允许麦克风'); }
     };
     start();
     return () => {

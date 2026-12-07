@@ -65,7 +65,7 @@ class DoubaoRealtimeBridge:
                 "strict_audit": False,
                 "audit_response": self._settings.doubao_audit_response,
                 "recv_timeout": self._settings.doubao_recv_timeout,
-                "input_mod": "audio",
+                "input_mod": "keep_alive",
             },
         }
         if self._settings.doubao_character_manifest.strip():
@@ -224,6 +224,19 @@ class DoubaoRealtimeBridge:
                     upstream,
                     encode_audio_request(200, self._session_id, pcm),
                 )
+            elif message_type == 'user.text':
+                text = message.get('text')
+                if not isinstance(text, str) or not text.strip():
+                    continue
+                text = text.strip()[:2000]
+                self._suppress_audio = False
+                self._user_transcript = text
+                self._start_turn()
+                await self._notify_activity(True)
+                await send({'type': 'turn.started', 'turnId': self._current_turn_id})
+                await send({'type': 'transcript.user', 'turnId': self._current_turn_id, 'text': text})
+                await send({'type': 'session.state', 'state': 'thinking'})
+                await self._send_upstream(upstream, encode_json_request(501, {'content': text}, session_id=self._session_id))
             elif message_type == "turn.interrupt":
                 self._suppress_audio = True
                 await audio_sink.interrupt()
@@ -318,6 +331,9 @@ class DoubaoRealtimeBridge:
                     }
                 )
             await send({"type": "session.state", "state": "thinking"})
+        elif event == 553:
+            # ChatTextQueryConfirmed acknowledges user input, not assistant output.
+            pass
         elif 550 <= event < 559 or event in {350, 351}:
             text = self._extract_text(payload)
             if text:

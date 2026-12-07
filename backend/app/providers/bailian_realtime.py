@@ -135,6 +135,18 @@ class BailianRealtimeBridge:
                         {"type": "input_audio_buffer.append", "audio": audio}
                     )
                 )
+            elif message_type == 'user.text':
+                text = message.get('text')
+                if not isinstance(text, str) or not text.strip():
+                    continue
+                text = text.strip()[:2000]
+                await self._notify_activity(True)
+                await send({'type': 'transcript.user', 'text': text})
+                await send({'type': 'session.state', 'state': 'thinking'})
+                await upstream.send(json.dumps({'type': 'conversation.item.create', 'item': {
+                    'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': text}]
+                }}, ensure_ascii=False))
+                await upstream.send(json.dumps({'type': 'response.create', 'response': {'modalities': ['audio', 'text']}}))
             elif message_type == "turn.interrupt":
                 await upstream.send(json.dumps({"type": "response.cancel"}))
                 await audio_sink.interrupt()

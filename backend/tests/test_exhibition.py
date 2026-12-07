@@ -15,6 +15,20 @@ class Browser:
         self.events.append(event)
 
 
+def test_wake_forwards_full_greeting_once_and_filters_standby_text():
+    async def scenario():
+        browser = Browser()
+        socket = ExhibitionSocket(browser)
+        for message in [{'type': 'user.text', 'text': 'not awake'},
+                        {'type': 'conversation.start', 'text': ' 马新强院士你好，请介绍自己 '},
+                        {'type': 'conversation.start', 'text': 'duplicate'},
+                        {'type': 'input_audio.append', 'audio': 'next question'}]:
+            await browser.incoming.put(message)
+        assert await socket.receive_json() == {'type': 'user.text', 'text': '马新强院士你好，请介绍自己'}
+        assert await socket.receive_json() == {'type': 'input_audio.append', 'audio': 'next question'}
+    asyncio.run(scenario())
+
+
 def test_idle_uses_user_voice_not_audio_packets_and_waits_for_reply_and_playback():
     async def scenario():
         now = [100.0]

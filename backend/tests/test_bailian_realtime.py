@@ -30,6 +30,26 @@ class FakeAudioSink:
         self.flush_count += 1
 
 
+def test_wake_text_creates_user_message_and_audio_response():
+    async def scenario():
+        sent, events = [], []
+        class Browser:
+            messages = iter([{'type': 'user.text', 'text': '院士你好'}, {'type': 'realtime.stop'}])
+            async def receive_json(self):
+                return next(self.messages)
+        class Upstream:
+            async def send(self, data):
+                sent.append(json.loads(data))
+        async def send(event):
+            events.append(event)
+        await BailianRealtimeBridge(Settings(_env_file=None))._forward_browser(Browser(), Upstream(), send, FakeAudioSink())
+        assert sent[0]['item']['role'] == 'user'
+        assert sent[0]['item']['content'] == [{'type': 'input_text', 'text': '院士你好'}]
+        assert sent[1] == {'type': 'response.create', 'response': {'modalities': ['audio', 'text']}}
+        assert events[0] == {'type': 'transcript.user', 'text': '院士你好'}
+    asyncio.run(scenario())
+
+
 def test_upstream_events_are_mapped_to_browser_protocol() -> None:
     received: list[dict] = []
     activity: list[bool] = []

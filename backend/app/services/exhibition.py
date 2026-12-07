@@ -25,6 +25,9 @@ class ExhibitionSocket:
                 if not self.active and not self.stop_requested.is_set():
                     self.active = True
                     self.last_voice = self.clock()
+                    text = message.get('text')
+                    if isinstance(text, str) and text.strip():
+                        return {'type': 'user.text', 'text': text.strip()[:2000]}
                 continue
             if kind == 'conversation.stop':
                 self.active = False
@@ -34,7 +37,7 @@ class ExhibitionSocket:
                 self.playing = message.get('playing') is True
                 self.playback_updated = self.clock()
                 continue
-            if kind == 'input_audio.append' and not self.active:
+            if kind in {'input_audio.append', 'user.text'} and not self.active:
                 continue
             return message
 
@@ -84,4 +87,3 @@ async def run_exhibition(bridge, browser):
             if not task.done():
                 task.cancel()
         await asyncio.gather(provider, idle, return_exceptions=True)
-

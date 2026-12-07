@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Mic, PhoneOff, Volume2, VolumeX } from "lucide-react";
+import { PhoneOff } from "lucide-react";
 import type { useWakeWord } from '../hooks/useWakeWord';
 import { appPath } from "../appPath";
 import { currentPersona } from "../personas";
@@ -32,7 +32,6 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
   const audio = useRef<HTMLAudioElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const autoMicAttempted = useRef(false);
-  const [muted, setMuted] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [hasFrame, setHasFrame] = useState(false);
   const [idleHasFrame, setIdleHasFrame] = useState(false);
@@ -77,11 +76,11 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
   }, [conversing]);
   useEffect(() => {
     if (conversation.state === 'connecting') autoMicAttempted.current = false;
-    if (conversing && conversation.state === "idle" && !autoMicAttempted.current) {
+    if (conversing && conversation.ready && !autoMicAttempted.current) {
       autoMicAttempted.current = true;
       void conversation.startMicrophone();
     }
-  }, [conversing, conversation.state, conversation.startMicrophone]);
+  }, [conversing, conversation.ready, conversation.state, conversation.startMicrophone]);
   useEffect(() => {
     if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
   }, [latest?.text]);
@@ -106,7 +105,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
       <img className="stage-poster" src={showIdle ? appPath(configuredIdle) : poster} hidden={!showIdle && (hasFrame || idleHasFrame)} alt="" aria-hidden="true" onError={(event) => { event.currentTarget.hidden = true; }} />
       <div className="stage-shade" />
     </div>
-    <audio ref={audio} autoPlay muted={muted} />
+    <audio ref={audio} autoPlay />
     <header className="header">
       <div className="status" role="status">
         <span className="connection-dot" aria-hidden="true" />
@@ -115,7 +114,6 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
         <span id="callTime" aria-label="通话时长">{String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}</span>
       </div>
       <AudioDevices audio={audio} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
-      <button className="icon-btn" aria-label={muted ? "开启播报声音" : "关闭播报声音"} aria-pressed={muted} onClick={() => setMuted(!muted)}>{muted ? <VolumeX /> : <Volume2 />}</button>
     </header>
     {conversing && <>
       <section className="conversation" aria-label="实时对话" data-speaker={latest?.role ?? "none"} data-activity={conversation.state}>
@@ -124,7 +122,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
       </section>
       <footer className="composer realtime-composer">
         <button className="hangup-btn" aria-label="立即结束通话" onClick={onDisconnect}><PhoneOff /><span>立即结束</span></button>
-        <p className="input-hint">{muted ? "播报声音已关闭 · 仍可直接开口提问" : "直接开口即可提问，回答中也可随时打断"}</p>
+        <p className="input-hint">直接开口即可提问，回答中也可随时打断</p>
       </footer>
     </>}
     {!conversing && <section className="splash"><div className="splash-bottom">
@@ -134,12 +132,10 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
         <ul className="intro-badges">{person.badges.map(badge => <li key={badge}><span className="badge-star" aria-hidden="true">★</span>{badge}</li>)}</ul>
         <div className="intro-affiliations">{person.affiliations.map(item => <p key={item.organization}><strong>{item.organization}</strong><span>{item.position}</span></p>)}</div>
       </div>
-      {wake.supported && wake.needsAction && <button className="primary-button" onClick={() => { resumePlayback(); void wake.enable(); }}><Mic /><span>启用语音</span></button>}
       {busy && <button className="reclaim-button" disabled={access.reclaimPending} onClick={() => void access.reclaimInactive()}>{access.reclaimPending ? "正在检查" : "尝试释放闲置会话"}</button>}
       <p className="enter-hint" role="status">{wake.message || (pending ? '正在连接，请稍候…' : busy ? '当前数字人使用中' : wake.listening ? `请说“${wake.phrase}”开始对话` : wake.needsAction ? '允许麦克风后即可语音唤醒' : '正在准备语音唤醒…')}</p>
     </div></section>}
-    {blocked && connected && <button className="audio-unlock-button" onClick={resumePlayback}>开启声音</button>}
-    {conversing && conversation.needsAudioActivation && <button className="voice-activation-button" onClick={() => { resumePlayback(); void conversation.startMicrophone(); }}>启用语音</button>}
+    {(blocked || (conversing && conversation.needsAudioActivation)) && connected && <p className="toast" role="status">浏览器阻止了自动播放或收音，请通过展厅启动器重新打开页面</p>}
     {error && <div className="toast" role="alert">{error}</div>}
   </main>;
 }
