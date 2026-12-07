@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { matchesWakeText } from '../wakeText';
 
 type Recognition = {
-  lang: string; continuous: boolean; interimResults: boolean;
+  lang: string; continuous: boolean; interimResults: boolean; maxAlternatives: number;
   start(): void; abort(): void;
   onresult: ((event: any) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
@@ -9,13 +10,6 @@ type Recognition = {
   onend: (() => void) | null;
 };
 const constructor = () => (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
-export const normalizeWakeText = (value: string) => value.replace(/[\s\p{P}\p{S}]/gu, '');
-export const matchesWakeText = (text: string, phrase: string) => {
-  const normalized = normalizeWakeText(text);
-  const full = normalizeWakeText(phrase);
-  return [full, full.replace('院士', '')].flatMap(candidate => [candidate, candidate.replace('您好', '你好')])
-    .some(candidate => normalized.includes(candidate));
-};
 
 export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: string) => Promise<void>) {
   const [authorized, setAuthorized] = useState(false);
@@ -70,10 +64,12 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: str
     let timer: number | undefined;
     let startupTimer: number | undefined;
     let recognition: Recognition | undefined;
+    let previousFinal: { texts: string[]; at: number } | undefined;
     const start = () => {
       if (disposed || waking) return;
       const instance: Recognition = new (constructor())(); recognition = instance;
       instance.lang = 'zh-CN'; instance.continuous = true; instance.interimResults = true;
+      instance.maxAlternatives = 5;
       setListening(false);
       instance.onaudiostart = () => {
         if (disposed || waking) return;
@@ -85,9 +81,15 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: str
         for (let i = event.resultIndex; i < event.results.length; i++) {
           failures = 0;
           const result = event.results[i];
-          const matched = Array.from(result as ArrayLike<{ transcript: string }>).find(item => matchesWakeText(item.transcript, phrase));
+          const alternatives = Array.from(result as ArrayLike<{ transcript: string }>).slice(0, 5).map(item => item.transcript);
+          const recent = previousFinal && Date.now() - previousFinal.at < 3000 ? previousFinal.texts : [];
+          const candidates = [...alternatives, ...recent.flatMap(prefix => alternatives.map(text => prefix + text))];
+          const matched = candidates.find(text => matchesWakeText(text, phrase));
           if (!matched) {
-            if (result.isFinal) setMessage(`听到“${result[0].transcript}”，请说“${phrase}”`);
+            if (result.isFinal) {
+              previousFinal = { texts: alternatives.filter(text => text.length <= 80), at: Date.now() };
+              setMessage(`听到“${result[0].transcript}”，请说“${phrase}”`);
+            }
             continue;
           }
           // Forward the complete utterance once, including any question after the greeting.
@@ -97,7 +99,7 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: str
           // Allow the recognition microphone to release before the conversation starts.
           timer = window.setTimeout(() => {
             if (disposed) return;
-            void callback.current(matched.transcript).finally(() => {
+            void callback.current(matched).finally(() => {
               if (!disposed) { waking = false; timer = window.setTimeout(start, 1500); }
             });
           }, 250);
