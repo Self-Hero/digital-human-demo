@@ -17,7 +17,7 @@ HANDLER_ANCHOR = '''        @pc.on("connectionstatechange")
                 session_manager.remove_session(sessionid)
 '''
 
-PATCHED_HANDLER = '''        cleanup_started = False
+LEGACY_HANDLER = '''        cleanup_started = False
         disconnect_cleanup_task = None
 
         async def cleanup_session():
@@ -59,6 +59,42 @@ PATCHED_HANDLER = '''        cleanup_started = False
                 await cleanup_session()
 '''
 
+PATCHED_HANDLER = LEGACY_HANDLER.replace(
+    '        disconnect_cleanup_task = None\n',
+    '        disconnect_cleanup_task = None\n        connect_cleanup_task = None\n',
+    1,
+).replace(
+    '            if pc.connectionState != "closed":\n'
+    '                await pc.close()\n'
+    '            self.pcs.discard(pc)\n'
+    '            session_manager.remove_session(sessionid)\n',
+    '''            for task in (connect_cleanup_task, disconnect_cleanup_task):
+                if task is not None and task is not asyncio.current_task():
+                    task.cancel()
+            try:
+                if pc.connectionState != "closed":
+                    await pc.close()
+            finally:
+                self.pcs.discard(pc)
+                session_manager.remove_session(sessionid)
+''',
+).replace(
+    '        @pc.on("connectionstatechange")',
+    '''        async def cleanup_unconnected():
+            await asyncio.sleep(30)
+            if pc.connectionState in ("new", "connecting"):
+                logger.info("Connection setup timed out; reclaiming session %s", sessionid)
+                await cleanup_session()
+
+        connect_cleanup_task = asyncio.create_task(cleanup_unconnected())
+
+        @pc.on("connectionstatechange")''',
+).replace(
+    '            if pc.connectionState == "connected":\n',
+    '            if pc.connectionState == "connected":\n'
+    '                connect_cleanup_task.cancel()\n',
+)
+
 MAX_SESSION_RESPONSE_ANCHOR = '''            return web.Response(
                 content_type="application/json",
                 text=json.dumps({"code": -1, "msg": str(e)}),
@@ -81,7 +117,7 @@ OFFER_ANCHOR = '''        logger.info('offer sessionid=%s', sessionid)
         return web.Response(
 '''
 
-PATCHED_OFFER = '''        logger.info('offer sessionid=%s', sessionid)
+LEGACY_OFFER = '''        logger.info('offer sessionid=%s', sessionid)
 
         try:
             pc = await self._create_pc_and_answer(
@@ -93,6 +129,21 @@ PATCHED_OFFER = '''        logger.info('offer sessionid=%s', sessionid)
 
         return web.Response(
 '''
+
+PATCHED_OFFER = LEGACY_OFFER.replace(
+    '        try:\n            pc =',
+    '        try:\n'
+    '            if request.transport is None or request.transport.is_closing():\n'
+    '                raise ConnectionError("Offer client disconnected during allocation")\n'
+    '            pc =',
+).replace(
+    '        except Exception:',
+    '            if request.transport is None or request.transport.is_closing():\n'
+    '                await pc.close()\n'
+    '                self.pcs.discard(pc)\n'
+    '                raise ConnectionError("Offer client disconnected during negotiation")\n'
+    '        except (Exception, asyncio.CancelledError):',
+)
 
 APP_HANDLER_ANCHOR = '''async def whep(request):
     return await rtc_manager.handle_whep(request)
@@ -150,7 +201,7 @@ def configure(source: Path) -> str:
     if PATCHED_HANDLER not in updated:
         updated = _replace_once(
             updated,
-            HANDLER_ANCHOR,
+            LEGACY_HANDLER if LEGACY_HANDLER in updated else HANDLER_ANCHOR,
             PATCHED_HANDLER,
             "WebRTC connection-state handler",
         )
@@ -164,7 +215,7 @@ def configure(source: Path) -> str:
     if PATCHED_OFFER not in updated:
         updated = _replace_once(
             updated,
-            OFFER_ANCHOR,
+            LEGACY_OFFER if LEGACY_OFFER in updated else OFFER_ANCHOR,
             PATCHED_OFFER,
             "WebRTC offer creation",
         )
