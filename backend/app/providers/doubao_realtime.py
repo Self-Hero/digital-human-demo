@@ -277,6 +277,7 @@ class DoubaoRealtimeBridge:
         logger.info("Doubao legacy event=%s payload=%s", event, payload)
 
         if event == 450:
+            await send({"type": "input.speech.started"})
             self._user_speaking = True
             self._suppress_audio = True
             self._speaking = False
@@ -292,6 +293,7 @@ class DoubaoRealtimeBridge:
                     self._user_transcript, text
                 )[0]
         elif event == 459:
+            await send({"type": "input.speech.stopped"})
             self._user_speaking = False
             self._suppress_audio = False
             text = self._extract_text(payload)

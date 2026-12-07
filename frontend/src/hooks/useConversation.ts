@@ -79,6 +79,9 @@ export function useConversation(
   const [metrics, setMetrics] = useState<TurnMetrics | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [microphoneActive, setMicrophoneActive] = useState(false);
+  const [needsAudioActivation, setNeedsAudioActivation] = useState(false);
+  const lastUserVoiceAt = useRef(0);
+  const userSpeaking = useRef(false);
 
   const releaseMicrophone = useCallback(() => {
     microphoneGeneration.current += 1;
@@ -100,6 +103,8 @@ export function useConversation(
       return;
     }
     setTranscript([]);
+    lastUserVoiceAt.current = Date.now();
+    userSpeaking.current = false;
     assistantItemByTurn.current.clear();
     setMetrics(null);
 
@@ -153,7 +158,13 @@ export function useConversation(
             setState(event.state);
             return;
           }
+          if (event.type === 'input.speech.started' || event.type === 'input.speech.stopped') {
+            userSpeaking.current = event.type === 'input.speech.started';
+            lastUserVoiceAt.current = Date.now();
+            return;
+          }
           if (event.type === "transcript.user" && event.text) {
+            lastUserVoiceAt.current = Date.now();
             setTranscript((items) => [
               ...items,
               { id: makeId("user"), role: "user", text: event.text! },
@@ -296,7 +307,12 @@ export function useConversation(
         context = new AudioContext({ latencyHint: "interactive" });
         audioContextRef.current = context;
       }
-      await context.resume();
+      let resumeTimer: number | undefined;
+      await Promise.race([context.resume(), new Promise<void>(resolve => { resumeTimer = window.setTimeout(resolve, 1000); })]);
+      window.clearTimeout(resumeTimer);
+      if (generation !== microphoneGeneration.current) return false;
+      if (context.state !== 'running') { setNeedsAudioActivation(true); return false; }
+      setNeedsAudioActivation(false);
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           ...(inputDeviceId ? { deviceId: { exact: inputDeviceId } } : {}),
@@ -356,6 +372,7 @@ export function useConversation(
       if (generation !== microphoneGeneration.current) return false;
       releaseMicrophone();
       const name = microphoneError instanceof Error ? microphoneError.name : '';
+      if (name === 'NotAllowedError') setNeedsAudioActivation(true);
       setError(name === 'NotAllowedError'
         ? '请允许麦克风权限后重试'
         : ['NotFoundError', 'OverconstrainedError'].includes(name)
@@ -394,11 +411,14 @@ export function useConversation(
   }, []);
 
   return {
+    lastUserVoiceAt,
+    userSpeaking,
     state,
     transcript,
     metrics,
     error,
     microphoneActive,
+    needsAudioActivation,
     inputDeviceId,
     selectInputDevice,
     startMicrophone,

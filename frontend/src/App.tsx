@@ -4,6 +4,8 @@ import { ConsultationV2 } from "./components/ConsultationV2";
 import { useAvatarSession } from "./hooks/useAvatarSession";
 import { useConversationAccess } from "./hooks/useConversationAccess";
 import { useConversation } from "./hooks/useConversation";
+import { useWakeWord } from './hooks/useWakeWord';
+import { currentPersona } from './personas';
 
 export default function App() {
   const avatar = useAvatarSession();
@@ -39,6 +41,21 @@ export default function App() {
     disconnect();
     void release();
   }, [disconnect, release, stopMicrophone]);
+
+  const wake = useWakeWord(`${currentPersona().name}院士您好`,
+    access.presenceReady && !access.conversationActive && !access.requestPending &&
+    ['disconnected', 'failed'].includes(avatar.connectionState), connectAvatar);
+
+  useEffect(() => {
+    if (avatar.connectionState !== 'connected') return;
+    const timer = window.setInterval(() => {
+      if (Date.now() - conversation.lastUserVoiceAt.current < 60000) return;
+      if (conversation.userSpeaking.current || avatar.playbackSpeaking ||
+          ['thinking', 'speaking'].includes(conversation.state)) return;
+      disconnectAvatar();
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [avatar.connectionState, avatar.playbackSpeaking, conversation.state, disconnectAvatar]);
 
   useEffect(() => {
     const hide = () => { if (document.hidden) disconnectAvatar(); };
@@ -76,6 +93,6 @@ export default function App() {
 
   return (
     <ConsultationV2 avatar={avatar} conversation={conversation} access={access}
-      onConnect={connectAvatar} onDisconnect={disconnectAvatar} />
+      wake={wake} onDisconnect={disconnectAvatar} />
   );
 }

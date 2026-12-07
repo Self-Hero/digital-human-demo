@@ -172,10 +172,12 @@ class BailianRealtimeBridge:
                     }
                 )
             elif event_type == "input_audio_buffer.speech_started":
+                await send({"type": "input.speech.started"})
                 await send({"type": "playback.clear"})
                 await self._notify_activity(True)
                 await send({"type": "session.state", "state": "listening"})
             elif event_type == "input_audio_buffer.speech_stopped":
+                await send({"type": "input.speech.stopped"})
                 speech_ended_at = time.perf_counter()
                 response_started_at = speech_ended_at
                 first_audio_ms = None

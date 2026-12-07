@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Mic, MicOff, PhoneOff, Square, Volume2, VolumeX } from "lucide-react";
+import { Mic, PhoneOff, Volume2, VolumeX } from "lucide-react";
+import type { useWakeWord } from '../hooks/useWakeWord';
 import { appPath } from "../appPath";
 import { currentPersona } from "../personas";
 import { AudioDevices } from './AudioDevices';
@@ -8,7 +9,7 @@ import type { useAvatarSession } from "../hooks/useAvatarSession";
 import type { useConversation } from "../hooks/useConversation";
 import type { useConversationAccess } from "../hooks/useConversationAccess";
 
-const labels = { connecting: "正在连接", idle: "等待开启麦克风", listening: "正在聆听", thinking: "正在思考", speaking: "正在回答", error: "连接异常" };
+const labels = { connecting: "正在连接", idle: "准备收音", listening: "正在聆听", thinking: "正在思考", speaking: "正在回答", error: "连接异常" };
 function Wave({ className = "live-wave" }: { className?: string }) {
   return <svg className={className} viewBox="0 0 28 24" aria-hidden="true"><path d="M3 11v2" /><path d="M8 7v10" /><path d="M14 3v18" /><path d="M20 6v12" /><path d="M25 10v4" /></svg>;
 }
@@ -16,11 +17,11 @@ interface Props {
   avatar: ReturnType<typeof useAvatarSession>;
   conversation: ReturnType<typeof useConversation>;
   access: ReturnType<typeof useConversationAccess>;
-  onConnect: () => Promise<void>;
+  wake: ReturnType<typeof useWakeWord>;
   onDisconnect: () => void;
 }
 
-export function ConsultationV2({ avatar, conversation, access, onConnect, onDisconnect }: Props) {
+export function ConsultationV2({ avatar, conversation, access, wake, onDisconnect }: Props) {
   const person = currentPersona();
   const connected = avatar.connectionState === "connected";
   const busy = access.conversationActive && !access.ownsConversation;
@@ -33,7 +34,6 @@ export function ConsultationV2({ avatar, conversation, access, onConnect, onDisc
   const [blocked, setBlocked] = useState(false);
   const [hasFrame, setHasFrame] = useState(false);
   const [seconds, setSeconds] = useState(0);
-  const [hasCalled, setHasCalled] = useState(false);
   const latest = conversation.transcript.at(-1);
   const error = userFacingError(access.error ?? avatar.error ?? (connected ? conversation.error : null));
   const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || "avatar-poster.jpg");
@@ -54,12 +54,12 @@ export function ConsultationV2({ avatar, conversation, access, onConnect, onDisc
   }, [avatar.audioStream]);
   useEffect(() => {
     if (!connected) { autoMicAttempted.current = false; setSeconds(0); return; }
-    setHasCalled(true);
     const start = Date.now();
     const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
     return () => window.clearInterval(timer);
   }, [connected]);
   useEffect(() => {
+    if (conversation.state === 'connecting') autoMicAttempted.current = false;
     if (connected && conversation.state === "idle" && !autoMicAttempted.current) {
       autoMicAttempted.current = true;
       void conversation.startMicrophone();
@@ -104,10 +104,6 @@ export function ConsultationV2({ avatar, conversation, access, onConnect, onDisc
         <div className="messages" ref={messages} role="log" aria-live="polite">{latest ? <article className="message"><div className="bubble">{latest.text}</div></article> : <p className="transcript-placeholder">{conversation.state === "connecting" ? "正在建立语音连接，请稍候…" : "直接开口，即可开始咨询"}</p>}</div>
       </section>
       <footer className="composer realtime-composer">
-        <div className="auxiliary-actions">
-          <button className="auxiliary-button" aria-pressed={conversation.microphoneActive} onClick={() => void conversation.toggleMicrophone()} disabled={conversation.state === "connecting"}>{conversation.microphoneActive ? <Mic /> : <MicOff />}{conversation.microphoneActive ? "麦克风已开" : "开启麦克风"}</button>
-          <button className="auxiliary-button" onClick={conversation.interrupt} disabled={!['thinking', 'speaking'].includes(conversation.state)}><Square />打断回答</button>
-        </div>
         <button className="hangup-btn" aria-label="立即结束通话" onClick={onDisconnect}><PhoneOff /><span>立即结束</span></button>
         <p className="input-hint">{muted ? "播报声音已关闭 · 仍可直接开口提问" : "直接开口即可提问，回答中也可随时打断"}</p>
       </footer>
@@ -119,11 +115,12 @@ export function ConsultationV2({ avatar, conversation, access, onConnect, onDisc
         <ul className="intro-badges">{person.badges.map(badge => <li key={badge}><span className="badge-star" aria-hidden="true">★</span>{badge}</li>)}</ul>
         <div className="intro-affiliations">{person.affiliations.map(item => <p key={item.organization}><strong>{item.organization}</strong><span>{item.position}</span></p>)}</div>
       </div>
-      <button className="primary-button" disabled={!access.presenceReady || busy || pending} onClick={() => { resumePlayback(); void onConnect(); }}><span className="enter-icon"><Mic /></span><span id="enterLabel">{busy ? "数字人使用中" : pending ? "连接中" : hasCalled ? "重新开始实时咨询" : "开始实时咨询"}</span><Wave className="enter-wave" /></button>
+      {wake.supported && wake.needsAction && <button className="primary-button" onClick={() => { resumePlayback(); void wake.enable(); }}><Mic /><span>启用语音</span></button>}
       {busy && <button className="reclaim-button" disabled={access.reclaimPending} onClick={() => void access.reclaimInactive()}>{access.reclaimPending ? "正在检查" : "尝试释放闲置会话"}</button>}
-      <p className="enter-hint">{access.presenceReady ? `轻触按钮，即可与${person.name}${person.title}数字人语音对话` : "正在连接交互服务…"}</p>
+      <p className="enter-hint" role="status">{wake.message || (pending ? '正在连接，请稍候…' : busy ? '当前数字人使用中' : wake.listening ? `请说“${wake.phrase}”开始对话` : wake.needsAction ? '允许麦克风后即可语音唤醒' : '正在准备语音唤醒…')}</p>
     </div></section>}
     {blocked && connected && <button className="audio-unlock-button" onClick={resumePlayback}>开启声音</button>}
+    {connected && conversation.needsAudioActivation && <button className="voice-activation-button" onClick={() => { resumePlayback(); void conversation.startMicrophone(); }}>启用语音</button>}
     {error && <div className="toast" role="alert">{error}</div>}
   </main>;
 }

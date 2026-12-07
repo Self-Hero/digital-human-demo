@@ -1,0 +1,90 @@
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
+(async () => {
+ const browser = await chromium.launch({ ...(process.platform === 'win32' ? {channel:'msedge'} : {}), headless:true });
+ try {
+ const page = await browser.newPage({ viewport:{width:390,height:844} });
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(() => {
+   window.testState={requests:[], recognitions:[], sockets:[], offset:0, tracksStopped:0};
+   const realNow=Date.now;Date.now=()=>realNow()+window.testState.offset;
+   navigator.permissions.query=async()=>({state:location.search.includes('permission=prompt')?'prompt':'granted',addEventListener(){},removeEventListener(){}});
+   Object.defineProperty(navigator,'mediaDevices',{value:{
+     getUserMedia:async()=>({getTracks:()=>[{stop(){window.testState.tracksStopped++}}],getAudioTracks:()=>[{}]}),
+     enumerateDevices:async()=>[],addEventListener(){},removeEventListener(){}
+   }});
+   window.AudioContext=class {state='running';sampleRate=48000;resume(){return Promise.resolve()}close(){return Promise.resolve()}createMediaStreamSource(){return {connect(){},disconnect(){}}}createScriptProcessor(){return {connect(){},disconnect(){}}}createGain(){return {gain:{value:0},connect(){},disconnect(){}}}};
+   window.SpeechRecognition=class {
+     start(){this.active=true;window.testState.recognitions.push(this)}
+     abort(){this.active=false;this.onend?.()}
+   };
+   if(location.search.includes('unsupported')) { window.SpeechRecognition=undefined;window.webkitSpeechRecognition=undefined; }
+   window.say=text=>{const r=window.testState.recognitions.findLast(r=>r.active);if(!r)throw Error('No active wake listener');const result=[{transcript:text}];result.isFinal=true;r.onresult({resultIndex:0,results:[result]})};
+   window.emit=e=>window.testState.sockets.filter(s=>s.url.includes('/realtime')&&s.readyState===1).forEach(s=>s.onmessage?.({data:JSON.stringify(e)}));
+   window.WebSocket=class {
+     static OPEN=1;readyState=1;bufferedAmount=0;
+     constructor(url){this.url=url;window.testState.sockets.push(this);setTimeout(()=>{this.onopen?.();this.onmessage?.({data:JSON.stringify(url.includes('/presence/')?{onlineClients:1,conversationActive:false,ownsConversation:false}:{type:'realtime.ready'})})},40)}
+     send(){} close(){this.readyState=3;this.onclose?.()}
+   };
+   window.RTCPeerConnection=class extends EventTarget {
+     iceGatheringState='complete';connectionState='new';
+     addTransceiver(){}createOffer(){return Promise.resolve({type:'offer',sdp:'test'})}
+     setLocalDescription(d){this.localDescription=d;return Promise.resolve()}
+     setRemoteDescription(){setTimeout(()=>{this.connectionState='connected';this.dispatchEvent(new Event('connectionstatechange'))},20);return Promise.resolve()}
+     close(){this.connectionState='closed'}
+   };
+   window.EventSource=class{close(){}};
+   HTMLMediaElement.prototype.play=()=>Promise.resolve();
+ });
+ await page.route('**/api/v1/**',async route=>{
+   const req=route.request();await page.evaluate(r=>window.testState.requests.push(r),req.method()+' '+req.url());
+   const owned=req.method()!=='DELETE';
+   await route.fulfill({json:req.url().includes('/access/')?{onlineClients:1,conversationActive:owned,ownsConversation:owned}:{sessionId:'voice-test'}});
+ });
+ await page.route('**/avatar-api/**',route=>route.fulfill({json:{sdp:'test',type:'answer',sessionid:'avatar-test'}}));
+ await page.goto(baseUrl);
+ await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
+ assert.equal(await page.getByRole('button',{name:'开始实时咨询'}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'启用语音',exact:true}).count(),0);
+ assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),0);
+ const trigger=page.getByRole('button',{name:'音频设备',exact:true});
+ await trigger.click();await page.getByRole('button',{name:'关闭设备设置'}).click();
+ assert.equal(await page.locator('#audio-device-panel').count(),0);
+ await trigger.click();await page.keyboard.press('Escape');assert.equal(await page.locator('#audio-device-panel').count(),0);
+ await trigger.click();await page.mouse.click(10,650);assert.equal(await page.locator('#audio-device-panel').count(),0);
+ await page.evaluate(()=>window.say('普通问题'));await page.waitForTimeout(300);
+ assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),0);
+ const phrase=await page.locator('.enter-hint').innerText();const name=phrase.match(/“(.*?)”/)[1];
+ await page.evaluate(p=>window.say(p.replace('院士','，院士 ')),name);
+ await page.waitForSelector('.consulting');
+ await page.waitForTimeout(300);
+ assert.equal(await page.evaluate(()=>window.testState.recognitions.some(r=>r.active)),false);
+ assert.equal(await page.getByRole('button',{name:'打断回答',exact:true}).count(),0);
+ await page.evaluate(()=>{window.emit({type:'input.speech.started'});window.testState.offset+=61000});
+ await page.waitForTimeout(1100);assert.equal(await page.locator('.consulting').count(),1);
+ await page.evaluate(()=>window.emit({type:'input.speech.stopped'}));
+ await page.evaluate(()=>{window.emit({type:'session.state',state:'speaking'});window.testState.offset+=61000});
+ await page.waitForTimeout(1100);assert.equal(await page.locator('.consulting').count(),1);
+ await page.evaluate(()=>window.emit({type:'session.state',state:'idle'}));
+ await page.waitForFunction(()=>!document.querySelector('.consulting'));
+ await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
+ assert.ok(await page.evaluate(()=>window.testState.tracksStopped>0));
+ await page.evaluate(p=>window.say(p),name);await page.waitForSelector('.consulting');
+   assert.deepEqual(errors,[]);
+ await page.goto(baseUrl+'?permission=prompt');
+ await page.getByRole('button',{name:'启用语音',exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>window.testState.recognitions.length),0);
+ await page.getByRole('button',{name:'启用语音',exact:true}).click();
+ await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
+ assert.equal(await page.getByRole('button',{name:'启用语音',exact:true}).count(),0);
+ await page.evaluate(()=>{const r=window.testState.recognitions.findLast(r=>r.active);r.active=false;r.onend()});
+ await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
+ await page.goto(baseUrl+'?unsupported');
+ await page.getByText('此浏览器不支持语音唤醒，请使用支持语音识别的浏览器').waitFor();
+ assert.equal(await page.getByRole('button',{name:'启用语音',exact:true}).count(),0);
+ assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),0);
+ assert.deepEqual(errors,[]);
+ console.log('PASS: no eager session; keyword only; mic handoff; timeout waits for speech/reply; releases and reawakens; all three panel close methods');
+ } finally {await browser.close()}
+})().catch(e=>{console.error(e);process.exit(1)});

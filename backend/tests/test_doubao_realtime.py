@@ -144,6 +144,8 @@ def test_upstream_events_are_mapped_to_browser_and_livetalking() -> None:
     asyncio.run(bridge._forward_upstream(upstream, send, sink))
 
     event_types = [event["type"] for event in received]
+    assert event_types.index('input.speech.started') < event_types.index('input.speech.stopped')
+    assert event_types.index('input.speech.stopped') < event_types.index('transcript.user')
     assert "playback.clear" in event_types
     assert "transcript.user" in event_types
     assert "assistant.delta" in event_types

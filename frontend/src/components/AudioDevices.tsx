@@ -10,6 +10,16 @@ export function AudioDevices({ audio, inputId, selectInput, microphoneActive }: 
   microphoneActive: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const click = (event: PointerEvent) => { if (!container.current?.contains(event.target as Node)) setOpen(false); };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { setOpen(false); trigger.current?.focus(); } };
+    document.addEventListener('pointerdown', click);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', click); document.removeEventListener('keydown', key); };
+  }, [open]);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -66,9 +76,10 @@ export function AudioDevices({ audio, inputId, selectInput, microphoneActive }: 
   };
   const options = (kind: MediaDeviceKind) => devices.filter(d => d.kind === kind && d.deviceId && !['default', 'communications'].includes(d.deviceId));
 
-  return <div className="audio-devices">
-    <button className="auxiliary-button" aria-expanded={open} aria-controls="audio-device-panel" onClick={() => setOpen(!open)}>音频设备</button>
+  return <div className="audio-devices" ref={container}>
+    <button ref={trigger} className="auxiliary-button" aria-expanded={open} aria-controls="audio-device-panel" onClick={() => setOpen(!open)}>音频设备</button>
     {open && <section id="audio-device-panel" className="audio-device-panel" aria-label="音频设备设置">
+      <button className="auxiliary-button" onClick={() => { setOpen(false); trigger.current?.focus(); }} aria-label="关闭设备设置">关闭 ×</button>
       <label>收音设备<select value={inputId} disabled={microphoneActive} onChange={e => { selectInput(e.target.value); setError(''); }}>
         <option value="">系统默认（建议显示器麦克风）</option>
         {inputId && !options('audioinput').some(d => d.deviceId === inputId) && <option value={inputId}>之前选择的设备（未连接或未授权）</option>}
@@ -82,7 +93,7 @@ export function AudioDevices({ audio, inputId, selectInput, microphoneActive }: 
         {outputId && !options('audiooutput').some(d => d.deviceId === outputId) && <option value={outputId}>之前选择的播放设备</option>}
         {options('audiooutput').map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `扬声器 ${i + 1}`}</option>)}
       </select></label>
-      <p>{microphoneActive ? '先关闭麦克风，再切换收音设备，选好后重新开启。' : '首次使用请选显示器的麦克风和音响；选择会保存在此浏览器。'}</p>
+      <p>{microphoneActive ? '请先结束对话，再切换收音设备。' : '选择会保存在此浏览器。浏览器语音唤醒使用系统默认麦克风；此处收音选择用于唤醒后的对话。'}</p>
       {!supportsOutput && <p>此浏览器不支持选择音响，请在系统声音设置中切换。</p>}
       <button className="auxiliary-button" disabled={loading || microphoneActive} onClick={() => void authorize()}>{loading ? '正在读取…' : '授权并刷新设备'}</button>
       {error && <p role="alert">{error}</p>}

@@ -19,3 +19,4 @@ body { background: #0b1220; }
 .audio-device-panel button { color: #26343a; }
 .audio-device-panel { box-sizing: border-box; max-width: 100%; }
 .realtime-app .header > .icon-btn { margin-left: 8px; flex-shrink: 0; }
+.voice-activation-button { position: absolute; z-index: 10; top: 8rem; right: 1rem; border: 1px solid #dcc283; border-radius: 2rem; background: #0c1628; color: #dcc283; padding: .5rem 1rem; }
