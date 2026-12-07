@@ -27,18 +27,34 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
   const busy = access.conversationActive && !access.ownsConversation;
   const pending = access.requestPending || avatar.connectionState === "connecting";
   const video = useRef<HTMLVideoElement>(null);
+  const idleVideo = useRef<HTMLVideoElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const autoMicAttempted = useRef(false);
   const [muted, setMuted] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [hasFrame, setHasFrame] = useState(false);
+  const [idleHasFrame, setIdleHasFrame] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const latest = conversation.transcript.at(-1);
   const error = userFacingError(access.error ?? avatar.error ?? (connected ? conversation.error : null));
   const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || "avatar-poster.jpg");
   const configuredIdle = import.meta.env.VITE_AVATAR_IDLE_IMAGE;
+  const idleSource = appPath(import.meta.env.VITE_AVATAR_IDLE_VIDEO || 'avatar-idle.mp4');
   const showIdle = !!configuredIdle && connected && !avatar.playbackSpeaking && conversation.state !== "speaking";
+  const showIdleVideo = !hasFrame && !showIdle;
+
+  useEffect(() => {
+    const element = idleVideo.current;
+    if (!element) return;
+    const update = () => {
+      if (showIdleVideo && !document.hidden) void element.play().catch(() => undefined);
+      else element.pause();
+    };
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, [showIdleVideo]);
 
   useEffect(() => { document.title = `${person.name}${person.title} · 实时咨询`; }, [person.name, person.title]);
   useEffect(() => {
@@ -77,6 +93,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
   }, []);
 
   const resumePlayback = () => {
+    if (showIdleVideo) void idleVideo.current?.play().catch(() => undefined);
     void video.current?.play().catch(() => undefined);
     void audio.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
   };
@@ -84,7 +101,8 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
   return <main className={`app realtime-app${connected ? " consulting" : ""}`} data-state={connected ? conversation.state : pending ? "connecting" : "idle"}>
     <div className="stage" onClick={resumePlayback}>
       <video className="avatar-live-video" ref={video} autoPlay muted playsInline onPlaying={() => setHasFrame(true)} aria-label={`${person.name}实时数字人`} />
-      <img className="stage-poster" src={showIdle ? appPath(configuredIdle) : poster} hidden={hasFrame && !showIdle} alt="" aria-hidden="true" onError={(event) => { event.currentTarget.hidden = true; }} />
+      <video className="avatar-idle-video" ref={idleVideo} src={idleSource} autoPlay loop muted playsInline preload="auto" hidden={!showIdleVideo} onPlaying={() => setIdleHasFrame(true)} onError={() => setIdleHasFrame(false)} aria-label={`${person.name}待机视频`} />
+      <img className="stage-poster" src={showIdle ? appPath(configuredIdle) : poster} hidden={!showIdle && (hasFrame || idleHasFrame)} alt="" aria-hidden="true" onError={(event) => { event.currentTarget.hidden = true; }} />
       <div className="stage-shade" />
     </div>
     <audio ref={audio} autoPlay muted={muted} />

@@ -5,10 +5,16 @@ type Recognition = {
   start(): void; abort(): void;
   onresult: ((event: any) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
+  onaudiostart: (() => void) | null;
   onend: (() => void) | null;
 };
 const constructor = () => (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
 export const normalizeWakeText = (value: string) => value.replace(/[\s\p{P}\p{S}]/gu, '');
+export const matchesWakeText = (text: string, phrase: string) => {
+  const normalized = normalizeWakeText(text);
+  const full = normalizeWakeText(phrase);
+  return [full, full.replace('院士', '')].some(candidate => normalized.includes(candidate));
+};
 
 export function useWakeWord(phrase: string, enabled: boolean, onWake: () => Promise<void>) {
   const [authorized, setAuthorized] = useState(false);
@@ -53,16 +59,27 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: () => Prom
     if (!supported || !enabled || !authorized || needsAction || !visible) return;
     let disposed = false, waking = false, failures = 0;
     let timer: number | undefined;
+    let startupTimer: number | undefined;
     let recognition: Recognition | undefined;
     const start = () => {
       if (disposed || waking) return;
       const instance: Recognition = new (constructor())(); recognition = instance;
-      instance.lang = 'zh-CN'; instance.continuous = true; instance.interimResults = false;
+      instance.lang = 'zh-CN'; instance.continuous = true; instance.interimResults = true;
+      setListening(false);
+      instance.onaudiostart = () => {
+        if (disposed || waking) return;
+        window.clearTimeout(startupTimer);
+        setListening(true);
+        if (!failures) setMessage('');
+      };
       instance.onresult = event => {
         for (let i = event.resultIndex; i < event.results.length; i++) {
-          if (!event.results[i].isFinal) continue;
           failures = 0;
-          if (!normalizeWakeText(event.results[i][0].transcript).includes(normalizeWakeText(phrase))) continue;
+          const result = event.results[i];
+          if (!Array.from(result as ArrayLike<{ transcript: string }>).some(item => matchesWakeText(item.transcript, phrase))) {
+            if (result.isFinal) setMessage(`听到“${result[0].transcript}”，请说“${phrase}”`);
+            continue;
+          }
           if (waking || disposed) return;
           waking = true; setListening(false); instance.abort();
           // Allow the recognition microphone to release before the conversation starts.
@@ -76,26 +93,41 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: () => Prom
         }
       };
       instance.onerror = event => {
-        if (disposed || waking || event.error === 'aborted' || event.error === 'no-speech') return;
+        if (disposed || waking) return;
+        window.clearTimeout(startupTimer);
+        setListening(false);
+        if (event.error === 'aborted' || event.error === 'no-speech') return;
         failures++;
         if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) {
           setNeedsAction(true); setMessage('语音监听未获允许，请检查麦克风权限并启用语音');
+        } else if (event.error === 'network') {
+          setMessage('浏览器语音识别服务连接失败，暂时无法语音唤醒；请检查网络或更换浏览器');
         } else if (failures >= 3) {
           setMessage('浏览器语音识别暂不可用，正在等待恢复');
         }
       };
       instance.onend = () => {
+        window.clearTimeout(startupTimer);
         if (disposed || waking) return;
         setListening(false);
         timer = window.setTimeout(start, failures ? Math.min(30000, 2000 * 2 ** failures) : 500);
       };
-      try { instance.start(); setListening(true); if (!failures) setMessage(''); }
+      try {
+        startupTimer = window.setTimeout(() => {
+          if (disposed || waking) return;
+          failures++;
+          setListening(false);
+          setMessage('浏览器语音识别未能启动，正在重试；请检查麦克风和浏览器语音服务');
+          instance.abort();
+        }, 10000);
+        instance.start();
+      }
       catch { setNeedsAction(true); setMessage('请点击启用语音，允许浏览器开始监听'); }
     };
     start();
     return () => {
-      disposed = true; window.clearTimeout(timer);
-      if (recognition) { recognition.onend = null; recognition.onresult = null; recognition.onerror = null; recognition.abort(); }
+      disposed = true; window.clearTimeout(timer); window.clearTimeout(startupTimer);
+      if (recognition) { recognition.onend = null; recognition.onresult = null; recognition.onerror = null; recognition.onaudiostart = null; recognition.abort(); }
       setListening(false);
     };
   }, [phrase, enabled, authorized, needsAction, visible, supported]);

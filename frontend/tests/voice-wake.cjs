@@ -16,7 +16,7 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
    }});
    window.AudioContext=class {state='running';sampleRate=48000;resume(){return Promise.resolve()}close(){return Promise.resolve()}createMediaStreamSource(){return {connect(){},disconnect(){}}}createScriptProcessor(){return {connect(){},disconnect(){}}}createGain(){return {gain:{value:0},connect(){},disconnect(){}}}};
    window.SpeechRecognition=class {
-     start(){this.active=true;window.testState.recognitions.push(this)}
+     start(){this.active=true;window.testState.recognitions.push(this);if(!location.search.includes('delayed'))setTimeout(()=>this.active&&this.onaudiostart?.(),10)}
      abort(){this.active=false;this.onend?.()}
    };
    if(location.search.includes('unsupported')) { window.SpeechRecognition=undefined;window.webkitSpeechRecognition=undefined; }
@@ -45,6 +45,13 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  await page.route('**/avatar-api/**',route=>route.fulfill({json:{sdp:'test',type:'answer',sessionid:'avatar-test'}}));
  await page.goto(baseUrl);
  await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
+ await page.waitForFunction(()=>document.querySelector('.enter-hint')?.textContent.includes('请说'));
+ const idle=page.locator('.avatar-idle-video');
+ assert.equal(await idle.getAttribute('loop'),'');
+ assert.equal(await idle.getAttribute('src')?.then(s=>s.endsWith('avatar-idle.mp4')),true);
+ assert.equal(await idle.evaluate(e=>e.muted),true);
+ await idle.dispatchEvent('playing');
+ assert.equal(await page.locator('.stage-poster').isVisible(),false);
  assert.equal(await page.getByRole('button',{name:'开始实时咨询'}).count(),0);
  assert.equal(await page.getByRole('button',{name:'启用语音',exact:true}).count(),0);
  assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),0);
@@ -55,7 +62,7 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  await trigger.click();await page.mouse.click(10,650);assert.equal(await page.locator('#audio-device-panel').count(),0);
  await page.evaluate(()=>window.say('普通问题'));await page.waitForTimeout(300);
  assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),0);
- const phrase=await page.locator('.enter-hint').innerText();const name=phrase.match(/“(.*?)”/)[1];
+ const phrase=await page.locator('.enter-hint').innerText();const name=[...phrase.matchAll(/“(.*?)”/g)].at(-1)[1];
  await page.evaluate(p=>window.say(p.replace('院士','，院士 ')),name);
  await page.waitForSelector('.consulting');
  await page.waitForTimeout(300);
@@ -70,13 +77,21 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  await page.waitForFunction(()=>!document.querySelector('.consulting'));
  await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
  assert.ok(await page.evaluate(()=>window.testState.tracksStopped>0));
- await page.evaluate(p=>window.say(p),name);await page.waitForSelector('.consulting');
+ await page.evaluate(p=>window.say(p.replace('院士','')),name);await page.waitForSelector('.consulting');
    assert.deepEqual(errors,[]);
  await page.goto(baseUrl+'?permission=prompt');
  await page.getByRole('button',{name:'启用语音',exact:true}).waitFor();
  assert.equal(await page.evaluate(()=>window.testState.recognitions.length),0);
  await page.getByRole('button',{name:'启用语音',exact:true}).click();
  await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
+ await page.evaluate(()=>window.testState.recognitions.findLast(r=>r.active).onerror({error:'network'}));
+ await page.getByText('浏览器语音识别服务连接失败，暂时无法语音唤醒；请检查网络或更换浏览器').waitFor();
+ assert.equal(await page.locator('.enter-hint').innerText().then(s=>s.includes('请说')),false);
+ await page.goto(baseUrl+'?delayed');
+ await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
+ assert.equal(await page.locator('.enter-hint').innerText().then(s=>s.includes('请说')),false);
+ await page.evaluate(()=>window.testState.recognitions.findLast(r=>r.active).onaudiostart());
+ await page.waitForFunction(()=>document.querySelector('.enter-hint')?.textContent.includes('请说'));
  assert.equal(await page.getByRole('button',{name:'启用语音',exact:true}).count(),0);
  await page.evaluate(()=>{const r=window.testState.recognitions.findLast(r=>r.active);r.active=false;r.onend()});
  await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
@@ -85,6 +100,6 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  assert.equal(await page.getByRole('button',{name:'启用语音',exact:true}).count(),0);
  assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),0);
  assert.deepEqual(errors,[]);
- console.log('PASS: no eager session; keyword only; mic handoff; timeout waits for speech/reply; releases and reawakens; all three panel close methods');
+ console.log('PASS: idle video without session; full/short wake phrases; truthful startup/network failure; mic handoff; timeout; panel close');
  } finally {await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
