@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ConsultationV2 } from "./components/ConsultationV2";
 import { useAvatarSession } from "./hooks/useAvatarSession";
@@ -19,6 +19,7 @@ export default function App() {
   const { connect, disconnect } = avatar;
   const connectionGeneration = useRef(0);
   const connectPending = useRef(false);
+  const [visible, setVisible] = useState(!document.hidden);
   const { stopMicrophone } = conversation;
 
   const connectAvatar = useCallback(async () => {
@@ -43,22 +44,27 @@ export default function App() {
   }, [disconnect, release, stopMicrophone]);
 
   const wake = useWakeWord(`${currentPersona().name}院士您好`,
-    access.presenceReady && !access.conversationActive && !access.requestPending &&
-    ['disconnected', 'failed'].includes(avatar.connectionState), connectAvatar);
+    visible && access.presenceReady && access.ownsConversation && conversation.ready &&
+    !conversation.active && avatar.connectionState === 'connected', conversation.wakeConversation);
 
   useEffect(() => {
-    if (avatar.connectionState !== 'connected') return;
-    const timer = window.setInterval(() => {
-      if (Date.now() - conversation.lastUserVoiceAt.current < 60000) return;
-      if (conversation.userSpeaking.current || avatar.playbackSpeaking ||
-          ['thinking', 'speaking'].includes(conversation.state)) return;
-      disconnectAvatar();
-    }, 1000);
+    if (!visible || !access.presenceReady ||
+        (access.conversationActive && !access.ownsConversation) ||
+        !['disconnected', 'failed'].includes(avatar.connectionState)) return;
+    const timer = window.setInterval(() => { void connectAvatar(); }, 3000);
+    void connectAvatar();
     return () => window.clearInterval(timer);
-  }, [avatar.connectionState, avatar.playbackSpeaking, conversation.state, disconnectAvatar]);
+  }, [visible, access.presenceReady, access.conversationActive, access.ownsConversation, avatar.connectionState, connectAvatar]);
 
   useEffect(() => {
-    const hide = () => { if (document.hidden) disconnectAvatar(); };
+    const report = () => conversation.reportPlayback(avatar.playbackSpeaking);
+    report();
+    const timer = window.setInterval(report, 2000);
+    return () => window.clearInterval(timer);
+  }, [avatar.playbackSpeaking, conversation.reportPlayback]);
+
+  useEffect(() => {
+    const hide = () => { setVisible(!document.hidden); if (document.hidden) disconnectAvatar(); };
     window.addEventListener("pagehide", disconnectAvatar);
     document.addEventListener("visibilitychange", hide);
     return () => { window.removeEventListener("pagehide", disconnectAvatar); document.removeEventListener("visibilitychange", hide); };
@@ -93,6 +99,6 @@ export default function App() {
 
   return (
     <ConsultationV2 avatar={avatar} conversation={conversation} access={access}
-      wake={wake} onDisconnect={disconnectAvatar} />
+      wake={wake} onDisconnect={conversation.endConversation} />
   );
 }

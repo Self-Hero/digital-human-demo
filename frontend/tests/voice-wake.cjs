@@ -7,7 +7,7 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  const page = await browser.newPage({ viewport:{width:390,height:844} });
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(() => {
-   window.testState={requests:[], recognitions:[], sockets:[], offset:0, tracksStopped:0};
+   window.testState={requests:[], sends:[], recognitions:[], sockets:[], offset:0, tracksStopped:0};
    const realNow=Date.now;Date.now=()=>realNow()+window.testState.offset;
    navigator.permissions.query=async()=>({state:location.search.includes('permission=prompt')?'prompt':'granted',addEventListener(){},removeEventListener(){}});
    Object.defineProperty(navigator,'mediaDevices',{value:{
@@ -25,7 +25,7 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
    window.WebSocket=class {
      static OPEN=1;readyState=1;bufferedAmount=0;
      constructor(url){this.url=url;window.testState.sockets.push(this);setTimeout(()=>{this.onopen?.();this.onmessage?.({data:JSON.stringify(url.includes('/presence/')?{onlineClients:1,conversationActive:false,ownsConversation:false}:{type:'realtime.ready'})})},40)}
-     send(){} close(){this.readyState=3;this.onclose?.()}
+     send(raw){window.testState.sends.push(raw);if(raw.includes('conversation.stop'))setTimeout(()=>{this.onmessage?.({data:JSON.stringify({type:'conversation.sleep'})});this.close()},20)} close(){this.readyState=3;this.onclose?.()}
    };
    window.RTCPeerConnection=class extends EventTarget {
      iceGatheringState='complete';connectionState='new';
@@ -54,17 +54,23 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  assert.equal(await page.locator('.stage-poster').isVisible(),false);
  assert.equal(await page.getByRole('button',{name:'开始实时咨询'}).count(),0);
  assert.equal(await page.getByRole('button',{name:'启用语音',exact:true}).count(),0);
- assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),0);
+ assert.equal(await page.locator('main').getAttribute('data-media-connected'),'true');
+ assert.equal(await page.evaluate(()=>window.testState.sends.some(s=>s.includes('input_audio.append'))),false);
+ assert.equal(await page.evaluate(()=>window.testState.tracksStopped),0);
+ const initialPosts=await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length);
+ assert.ok(initialPosts>=2);
  const trigger=page.getByRole('button',{name:'音频设备',exact:true});
  await trigger.click();await page.getByRole('button',{name:'关闭设备设置'}).click();
  assert.equal(await page.locator('#audio-device-panel').count(),0);
  await trigger.click();await page.keyboard.press('Escape');assert.equal(await page.locator('#audio-device-panel').count(),0);
  await trigger.click();await page.mouse.click(10,650);assert.equal(await page.locator('#audio-device-panel').count(),0);
  await page.evaluate(()=>window.say('普通问题'));await page.waitForTimeout(300);
- assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),0);
+ assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),initialPosts);
  const phrase=await page.locator('.enter-hint').innerText();const name=[...phrase.matchAll(/“(.*?)”/g)].at(-1)[1];
  await page.evaluate(p=>window.say(p.replace('院士','，院士 ')),name);
  await page.waitForSelector('.consulting');
+ assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),initialPosts);
+ assert.equal(await page.evaluate(()=>window.testState.sends.filter(s=>s.includes('conversation.start')).length),1);
  await page.waitForTimeout(300);
  assert.equal(await page.evaluate(()=>window.testState.recognitions.some(r=>r.active)),false);
  assert.equal(await page.getByRole('button',{name:'打断回答',exact:true}).count(),0);
@@ -73,11 +79,16 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  await page.evaluate(()=>window.emit({type:'input.speech.stopped'}));
  await page.evaluate(()=>{window.emit({type:'session.state',state:'speaking'});window.testState.offset+=61000});
  await page.waitForTimeout(1100);assert.equal(await page.locator('.consulting').count(),1);
- await page.evaluate(()=>window.emit({type:'session.state',state:'idle'}));
+ await page.evaluate(()=>{window.emit({type:'session.state',state:'idle'});window.emit({type:'conversation.sleep'});window.testState.sockets.filter(s=>s.url.includes('/realtime')&&s.readyState===1).forEach(s=>s.close())});
  await page.waitForFunction(()=>!document.querySelector('.consulting'));
+ assert.equal(await page.locator('main').getAttribute('data-media-connected'),'true');
+ assert.equal(await page.evaluate(()=>window.testState.requests.some(r=>r.startsWith('DELETE')&&r.includes('/avatar-api/'))),false);
  await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
  assert.ok(await page.evaluate(()=>window.testState.tracksStopped>0));
  await page.evaluate(p=>window.say(p.replace('院士','')),name);await page.waitForSelector('.consulting');
+ await page.getByRole('button',{name:'立即结束通话'}).click();
+ await page.waitForFunction(()=>!document.querySelector('.consulting'));
+ assert.equal(await page.locator('main').getAttribute('data-media-connected'),'true');
    assert.deepEqual(errors,[]);
  await page.goto(baseUrl+'?permission=prompt');
  await page.getByRole('button',{name:'启用语音',exact:true}).waitFor();
@@ -98,8 +109,8 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  await page.goto(baseUrl+'?unsupported');
  await page.getByText('此浏览器不支持语音唤醒，请使用支持语音识别的浏览器').waitFor();
  assert.equal(await page.getByRole('button',{name:'启用语音',exact:true}).count(),0);
- assert.equal(await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length),0);
+ assert.equal(await page.evaluate(()=>window.testState.sends.some(s=>s.includes('input_audio.append'))),false);
  assert.deepEqual(errors,[]);
- console.log('PASS: idle video without session; full/short wake phrases; truthful startup/network failure; mic handoff; timeout; panel close');
+ console.log('PASS: preconnected media; no conversation audio before wake; wake without new connection; sleep/end retain media; keyword variants; service errors; panel close');
  } finally {await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -134,6 +134,7 @@ class DoubaoRealtimeBridge:
 
         browser_send_lock = asyncio.Lock()
         audio_sink = LiveTalkingAudioSink(self._settings)
+        relay_tasks = []
 
         async def send(event: dict[str, Any]) -> None:
             async with browser_send_lock:
@@ -166,6 +167,7 @@ class DoubaoRealtimeBridge:
                 upstream_task = asyncio.create_task(
                     self._forward_upstream(upstream, send, audio_sink)
                 )
+                relay_tasks = [browser_task, upstream_task]
                 done, pending = await asyncio.wait(
                     {browser_task, upstream_task},
                     return_when=asyncio.FIRST_COMPLETED,
@@ -189,6 +191,10 @@ class DoubaoRealtimeBridge:
             with suppress(Exception):
                 await send({"type": "error", "message": f"豆包实时连接失败：{exc}"})
         finally:
+            for task in relay_tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*relay_tasks, return_exceptions=True)
             with suppress(Exception):
                 await self._notify_activity(False)
             await audio_sink.close()

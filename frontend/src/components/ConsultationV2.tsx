@@ -24,6 +24,7 @@ interface Props {
 export function ConsultationV2({ avatar, conversation, access, wake, onDisconnect }: Props) {
   const person = currentPersona();
   const connected = avatar.connectionState === "connected";
+  const conversing = connected && conversation.active;
   const busy = access.conversationActive && !access.ownsConversation;
   const pending = access.requestPending || avatar.connectionState === "connecting";
   const video = useRef<HTMLVideoElement>(null);
@@ -69,18 +70,18 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
     if (avatar.audioStream) void element.play().catch(() => setBlocked(true));
   }, [avatar.audioStream]);
   useEffect(() => {
-    if (!connected) { autoMicAttempted.current = false; setSeconds(0); return; }
+    if (!conversing) { autoMicAttempted.current = false; setSeconds(0); return; }
     const start = Date.now();
     const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
     return () => window.clearInterval(timer);
-  }, [connected]);
+  }, [conversing]);
   useEffect(() => {
     if (conversation.state === 'connecting') autoMicAttempted.current = false;
-    if (connected && conversation.state === "idle" && !autoMicAttempted.current) {
+    if (conversing && conversation.state === "idle" && !autoMicAttempted.current) {
       autoMicAttempted.current = true;
       void conversation.startMicrophone();
     }
-  }, [connected, conversation.state, conversation.startMicrophone]);
+  }, [conversing, conversation.state, conversation.startMicrophone]);
   useEffect(() => {
     if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
   }, [latest?.text]);
@@ -98,7 +99,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
     void audio.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
   };
 
-  return <main className={`app realtime-app${connected ? " consulting" : ""}`} data-state={connected ? conversation.state : pending ? "connecting" : "idle"}>
+  return <main className={`app realtime-app${conversing ? " consulting" : ""}`} data-media-connected={connected} data-state={conversing ? conversation.state : pending ? "connecting" : "idle"}>
     <div className="stage" onClick={resumePlayback}>
       <video className="avatar-live-video" ref={video} autoPlay muted playsInline onPlaying={() => setHasFrame(true)} aria-label={`${person.name}实时数字人`} />
       <video className="avatar-idle-video" ref={idleVideo} src={idleSource} autoPlay loop muted playsInline preload="auto" hidden={!showIdleVideo} onPlaying={() => setIdleHasFrame(true)} onError={() => setIdleHasFrame(false)} aria-label={`${person.name}待机视频`} />
@@ -116,7 +117,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
       <AudioDevices audio={audio} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
       <button className="icon-btn" aria-label={muted ? "开启播报声音" : "关闭播报声音"} aria-pressed={muted} onClick={() => setMuted(!muted)}>{muted ? <VolumeX /> : <Volume2 />}</button>
     </header>
-    {connected && <>
+    {conversing && <>
       <section className="conversation" aria-label="实时对话" data-speaker={latest?.role ?? "none"} data-activity={conversation.state}>
         <div className="transcript-heading"><span className="transcript-speaker">{latest?.role === "user" ? "您" : person.name}</span><span className="transcript-state" role="status"><Wave />{labels[conversation.state]}</span></div>
         <div className="messages" ref={messages} role="log" aria-live="polite">{latest ? <article className="message"><div className="bubble">{latest.text}</div></article> : <p className="transcript-placeholder">{conversation.state === "connecting" ? "正在建立语音连接，请稍候…" : "直接开口，即可开始咨询"}</p>}</div>
@@ -126,7 +127,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
         <p className="input-hint">{muted ? "播报声音已关闭 · 仍可直接开口提问" : "直接开口即可提问，回答中也可随时打断"}</p>
       </footer>
     </>}
-    {!connected && <section className="splash"><div className="splash-bottom">
+    {!conversing && <section className="splash"><div className="splash-bottom">
       <div className="assistant-caption">
         <p className="intro-eyebrow">AI 数字人 · 实时语音咨询</p>
         <div className="intro-heading"><h1>{person.name}</h1>{person.title && <span className="person-title">{person.title}</span>}</div>
@@ -138,7 +139,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
       <p className="enter-hint" role="status">{wake.message || (pending ? '正在连接，请稍候…' : busy ? '当前数字人使用中' : wake.listening ? `请说“${wake.phrase}”开始对话` : wake.needsAction ? '允许麦克风后即可语音唤醒' : '正在准备语音唤醒…')}</p>
     </div></section>}
     {blocked && connected && <button className="audio-unlock-button" onClick={resumePlayback}>开启声音</button>}
-    {connected && conversation.needsAudioActivation && <button className="voice-activation-button" onClick={() => { resumePlayback(); void conversation.startMicrophone(); }}>启用语音</button>}
+    {conversing && conversation.needsAudioActivation && <button className="voice-activation-button" onClick={() => { resumePlayback(); void conversation.startMicrophone(); }}>启用语音</button>}
     {error && <div className="toast" role="alert">{error}</div>}
   </main>;
 }

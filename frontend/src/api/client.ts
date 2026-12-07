@@ -34,9 +34,10 @@ export function sessionWebSocketUrl(sessionId: string): string {
   return url.toString();
 }
 
-export function realtimeWebSocketUrl(sessionId: string): string {
+export function realtimeWebSocketUrl(sessionId: string, exhibition = false): string {
   const url = new URL(`${apiBaseUrl}/sessions/${sessionId}/realtime`);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  if (exhibition) url.searchParams.set('exhibition', '1');
   return url.toString();
 }
 

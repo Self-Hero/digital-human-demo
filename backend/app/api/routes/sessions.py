@@ -11,6 +11,7 @@ from app.core.config import Settings, get_settings
 from app.providers.bailian_realtime import BailianRealtimeBridge
 from app.providers.doubao_realtime import DoubaoRealtimeBridge
 from app.services.sessions import new_turn_id
+from app.services.exhibition import run_exhibition
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 CLIENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{8,64}$")
@@ -54,7 +55,11 @@ async def session_realtime(websocket: WebSocket, session_id: str) -> None:
             await websocket.send_json({"type": "error", "message": str(exc)})
             await websocket.close(code=1011)
             return
-        await bridge.run(websocket)
+        if websocket.query_params.get('exhibition') == '1':
+            await run_exhibition(bridge, websocket)
+            await websocket.close(code=1000)
+        else:
+            await bridge.run(websocket)
     finally:
         await container.sessions.remove(session_id)
 

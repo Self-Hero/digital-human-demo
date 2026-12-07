@@ -43,6 +43,7 @@ class BailianRealtimeBridge:
         headers = {"Authorization": f"Bearer {self._settings.bailian_api_key}"}
         send_lock = asyncio.Lock()
         audio_sink = LiveTalkingAudioSink(self._settings)
+        relay_tasks = []
 
         async def send(event: dict[str, Any]) -> None:
             async with send_lock:
@@ -89,6 +90,7 @@ class BailianRealtimeBridge:
                 upstream_task = asyncio.create_task(
                     self._forward_upstream(upstream, send, audio_sink)
                 )
+                relay_tasks = [browser_task, upstream_task]
                 done, pending = await asyncio.wait(
                     {browser_task, upstream_task},
                     return_when=asyncio.FIRST_COMPLETED,
@@ -106,6 +108,10 @@ class BailianRealtimeBridge:
             except Exception:
                 pass
         finally:
+            for task in relay_tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*relay_tasks, return_exceptions=True)
             try:
                 await self._notify_activity(False)
             except Exception:

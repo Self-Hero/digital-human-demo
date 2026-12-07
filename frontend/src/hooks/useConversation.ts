@@ -82,6 +82,11 @@ export function useConversation(
   const [needsAudioActivation, setNeedsAudioActivation] = useState(false);
   const lastUserVoiceAt = useRef(0);
   const userSpeaking = useRef(false);
+  const [active, setActive] = useState(false);
+  const [ready, setReady] = useState(false);
+  const activeRef = useRef(false);
+  const readyRef = useRef(false);
+  const playbackRef = useRef(false);
 
   const releaseMicrophone = useCallback(() => {
     microphoneGeneration.current += 1;
@@ -99,6 +104,8 @@ export function useConversation(
 
   useEffect(() => {
     if (!avatarMediaConnected) {
+      activeRef.current = false; readyRef.current = false;
+      setActive(false); setReady(false);
       setState("connecting");
       return;
     }
@@ -131,7 +138,7 @@ export function useConversation(
           return;
         }
         sessionIdRef.current = sessionId;
-        const socket = new WebSocket(realtimeWebSocketUrl(sessionId));
+        const socket = new WebSocket(realtimeWebSocketUrl(sessionId, true));
         socketRef.current = socket;
 
         socket.onmessage = (message) => {
@@ -140,6 +147,7 @@ export function useConversation(
           try { event = JSON.parse(message.data) as ServerEvent; } catch { return; }
 
           if (event.type === "realtime.ready") {
+            readyRef.current = true; setReady(true);
             reconnectAttempt = 0;
             const activeAvatarSession = avatarSessionIdRef.current;
             if (activeAvatarSession) {
@@ -152,6 +160,12 @@ export function useConversation(
             }
             setError(null);
             setState("idle");
+            return;
+          }
+          if (event.type === 'conversation.sleep') {
+            activeRef.current = false; readyRef.current = false;
+            setActive(false); setReady(false);
+            releaseMicrophone(); setTranscript([]);
             return;
           }
           if (event.type === "session.state" && event.state) {
@@ -233,6 +247,8 @@ export function useConversation(
         socket.onclose = () => {
           if (disposed || socketRef.current !== socket) return;
           socketRef.current = null;
+          activeRef.current = false; readyRef.current = false;
+          setActive(false); setReady(false);
           releaseMicrophone();
           if (sessionIdRef.current === sessionId) {
             sessionIdRef.current = null;
@@ -259,6 +275,8 @@ export function useConversation(
     void connect();
     return () => {
       disposed = true;
+      activeRef.current = false; readyRef.current = false;
+      setActive(false); setReady(false);
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       releaseMicrophone();
       socketRef.current?.close();
@@ -291,6 +309,7 @@ export function useConversation(
   }, [avatarSessionId]);
 
   const startMicrophone = useCallback(async (): Promise<boolean> => {
+    if (!activeRef.current || !readyRef.current) return false;
     if (mediaStreamRef.current) return true;
     if (microphonePending.current) return false;
     const socket = socketRef.current;
@@ -342,7 +361,7 @@ export function useConversation(
 
       processor.onaudioprocess = (audioEvent) => {
         const activeSocket = socketRef.current;
-        if (!activeSocket || activeSocket.readyState !== WebSocket.OPEN) return;
+        if (!activeRef.current || !activeSocket || activeSocket.readyState !== WebSocket.OPEN) return;
         if (activeSocket.bufferedAmount > 256_000) {
           releaseMicrophone();
           setError('网络发送积压，已暂停收音，请网络恢复后重新开启麦克风');
@@ -410,7 +429,32 @@ export function useConversation(
     socket.send(JSON.stringify({ type: "turn.interrupt" }));
   }, []);
 
+  const wakeConversation = useCallback(async () => {
+    const socket = socketRef.current;
+    if (!readyRef.current || activeRef.current || socket?.readyState !== WebSocket.OPEN) return;
+    setTranscript([]); assistantItemByTurn.current.clear();
+    lastUserVoiceAt.current = Date.now(); userSpeaking.current = false;
+    activeRef.current = true; setActive(true);
+    socket.send(JSON.stringify({ type: 'conversation.start' }));
+    socket.send(JSON.stringify({ type: 'playback.state', playing: playbackRef.current }));
+  }, []);
+
+  const endConversation = useCallback(() => {
+    activeRef.current = false; readyRef.current = false;
+    setActive(false); setReady(false); setTranscript([]);
+    releaseMicrophone();
+    const socket = socketRef.current;
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'conversation.stop' }));
+  }, [releaseMicrophone]);
+
+  const reportPlayback = useCallback((playing: boolean) => {
+    playbackRef.current = playing;
+    const socket = socketRef.current;
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'playback.state', playing }));
+  }, []);
+
   return {
+    active, ready, wakeConversation, endConversation, reportPlayback,
     lastUserVoiceAt,
     userSpeaking,
     state,
