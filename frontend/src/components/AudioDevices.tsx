@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
-type OutputElement = HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+type OutputElement = HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> };
 
 export function AudioDevices({ audio, inputId, selectInput, microphoneActive }: {
-  audio: RefObject<HTMLAudioElement>;
+  audio: RefObject<HTMLMediaElement>;
   inputId: string;
   selectInput: (id: string) => void;
   microphoneActive: boolean;

@@ -20,6 +20,7 @@ export default function App() {
   const connectionGeneration = useRef(0);
   const connectPending = useRef(false);
   const [visible, setVisible] = useState(!document.hidden);
+  const [mediaReady, setMediaReady] = useState(false);
   const { stopMicrophone } = conversation;
 
   const connectAvatar = useCallback(async () => {
@@ -45,7 +46,7 @@ export default function App() {
 
   const wake = useWakeWord(`${currentPersona().name}院士您好`,
     visible && access.presenceReady && access.ownsConversation && conversation.ready &&
-    !conversation.active && avatar.connectionState === 'connected', conversation.wakeConversation);
+    !conversation.active && mediaReady && avatar.connectionState === 'connected', conversation.wakeConversation);
 
   useEffect(() => {
     if (!visible || !access.presenceReady ||
@@ -99,6 +100,6 @@ export default function App() {
 
   return (
     <ConsultationV2 avatar={avatar} conversation={conversation} access={access}
-      wake={wake} onDisconnect={conversation.endConversation} />
+      wake={wake} onDisconnect={conversation.endConversation} onMediaReady={setMediaReady} />
   );
 }

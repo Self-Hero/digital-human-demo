@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PhoneOff } from "lucide-react";
 import type { useWakeWord } from '../hooks/useWakeWord';
 import { appPath } from "../appPath";
@@ -19,9 +19,10 @@ interface Props {
   access: ReturnType<typeof useConversationAccess>;
   wake: ReturnType<typeof useWakeWord>;
   onDisconnect: () => void;
+  onMediaReady: (ready: boolean) => void;
 }
 
-export function ConsultationV2({ avatar, conversation, access, wake, onDisconnect }: Props) {
+export function ConsultationV2({ avatar, conversation, access, wake, onDisconnect, onMediaReady }: Props) {
   const person = currentPersona();
   const connected = avatar.connectionState === "connected";
   const conversing = connected && conversation.active;
@@ -29,7 +30,6 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
   const pending = access.requestPending || avatar.connectionState === "connecting";
   const video = useRef<HTMLVideoElement>(null);
   const idleVideo = useRef<HTMLVideoElement>(null);
-  const audio = useRef<HTMLAudioElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const autoMicAttempted = useRef(false);
   const [blocked, setBlocked] = useState(false);
@@ -43,6 +43,11 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
   const idleSource = appPath(import.meta.env.VITE_AVATAR_IDLE_VIDEO || 'avatar-idle.mp4');
   const showIdle = !!configuredIdle && connected && !avatar.playbackSpeaking && conversation.state !== "speaking";
   const showIdleVideo = !hasFrame && !showIdle;
+  const mediaStream = useMemo(() => {
+    const picture = avatar.videoStream?.getVideoTracks()[0];
+    const sound = avatar.audioStream?.getAudioTracks()[0];
+    return picture && sound ? new MediaStream([picture, sound]) : null;
+  }, [avatar.videoStream, avatar.audioStream]);
 
   useEffect(() => {
     const element = idleVideo.current;
@@ -58,16 +63,32 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
 
   useEffect(() => { document.title = `${person.name}${person.title} · 实时咨询`; }, [person.name, person.title]);
   useEffect(() => {
-    if (video.current) video.current.srcObject = avatar.videoStream;
-    setHasFrame(false);
-  }, [avatar.videoStream]);
-  useEffect(() => {
-    const element = audio.current;
+    const element = video.current;
     if (!element) return;
-    element.srcObject = avatar.audioStream;
+    element.srcObject = mediaStream;
+    setHasFrame(false);
+    onMediaReady(false);
     setBlocked(false);
-    if (avatar.audioStream) void element.play().catch(() => setBlocked(true));
-  }, [avatar.audioStream]);
+    let disposed = false;
+    let callbackId: number | undefined;
+    const ready = () => {
+      if (!disposed && mediaStream && element.readyState >= 2) {
+        setHasFrame(true);
+        onMediaReady(true);
+      }
+    };
+    if (mediaStream) {
+      if (element.requestVideoFrameCallback) callbackId = element.requestVideoFrameCallback(ready);
+      else element.addEventListener('playing', ready);
+      void element.play().catch(() => { if (!disposed) setBlocked(true); });
+    }
+    return () => {
+      disposed = true;
+      if (callbackId !== undefined) element.cancelVideoFrameCallback(callbackId);
+      element.removeEventListener('playing', ready);
+      onMediaReady(false);
+    };
+  }, [mediaStream, onMediaReady]);
   useEffect(() => {
     if (!conversing) { autoMicAttempted.current = false; setSeconds(0); return; }
     const start = Date.now();
@@ -94,18 +115,16 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
 
   const resumePlayback = () => {
     if (showIdleVideo) void idleVideo.current?.play().catch(() => undefined);
-    void video.current?.play().catch(() => undefined);
-    void audio.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
+    void video.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
   };
 
   return <main className={`app realtime-app${conversing ? " consulting" : ""}`} data-media-connected={connected} data-state={conversing ? conversation.state : pending ? "connecting" : "idle"}>
     <div className="stage" onClick={resumePlayback}>
-      <video className="avatar-live-video" ref={video} autoPlay muted playsInline onPlaying={() => setHasFrame(true)} aria-label={`${person.name}实时数字人`} />
+      <video className="avatar-live-video" ref={video} autoPlay playsInline aria-label={`${person.name}实时数字人`} />
       <video className="avatar-idle-video" ref={idleVideo} src={idleSource} autoPlay loop muted playsInline preload="auto" hidden={!showIdleVideo} onPlaying={() => setIdleHasFrame(true)} onError={() => setIdleHasFrame(false)} aria-label={`${person.name}待机视频`} />
       <img className="stage-poster" src={showIdle ? appPath(configuredIdle) : poster} hidden={!showIdle && (hasFrame || idleHasFrame)} alt="" aria-hidden="true" onError={(event) => { event.currentTarget.hidden = true; }} />
       <div className="stage-shade" />
     </div>
-    <audio ref={audio} autoPlay />
     <header className="header">
       <div className="status" role="status">
         <span className="connection-dot" aria-hidden="true" />
@@ -113,7 +132,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
         <span className="call-identity"><span id="callPersonName">{person.name}</span><span id="callPersonTitle">{person.title}</span></span>
         <span id="callTime" aria-label="通话时长">{String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}</span>
       </div>
-      <AudioDevices audio={audio} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
+      <AudioDevices audio={video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
     </header>
     {conversing && <>
       <section className="conversation" aria-label="实时对话" data-speaker={latest?.role ?? "none"} data-activity={conversation.state}>

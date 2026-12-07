@@ -15,6 +15,11 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
      enumerateDevices:async()=>[],addEventListener(){},removeEventListener(){}
    }});
    window.AudioContext=class {state='running';sampleRate=48000;resume(){return Promise.resolve()}close(){return Promise.resolve()}createMediaStreamSource(){return {connect(){},disconnect(){}}}createScriptProcessor(){return {connect(){},disconnect(){}}}createGain(){return {gain:{value:0},connect(){},disconnect(){}}}};
+   window.MediaStream=class {constructor(tracks){this.tracks=tracks}getTracks(){return this.tracks}getVideoTracks(){return this.tracks.filter(t=>t.kind==='video')}getAudioTracks(){return this.tracks.filter(t=>t.kind==='audio')}};
+   Object.defineProperty(HTMLMediaElement.prototype,'srcObject',{get(){return this.testStream},set(value){this.testStream=value}});
+   Object.defineProperty(HTMLMediaElement.prototype,'readyState',{get(){return this.testStream?2:0}});
+   HTMLVideoElement.prototype.requestVideoFrameCallback=function(callback){window.testFrameReady=callback;if(!location.search.includes('delayed-media'))return setTimeout(callback,15);return 0};
+   HTMLVideoElement.prototype.cancelVideoFrameCallback=id=>clearTimeout(id);
    window.SpeechRecognition=class {
      start(){this.active=true;window.testState.recognitions.push(this);if(!location.search.includes('delayed'))setTimeout(()=>this.active&&this.onaudiostart?.(),10)}
      abort(){this.active=false;this.onend?.()}
@@ -25,13 +30,13 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
    window.WebSocket=class {
      static OPEN=1;readyState=1;bufferedAmount=0;
      constructor(url){this.url=url;window.testState.sockets.push(this);setTimeout(()=>{this.onopen?.();this.onmessage?.({data:JSON.stringify(url.includes('/presence/')?{onlineClients:1,conversationActive:false,ownsConversation:false}:{type:'realtime.ready'})})},40)}
-     send(raw){window.testState.sends.push(raw);if(raw.includes('conversation.stop'))setTimeout(()=>{this.onmessage?.({data:JSON.stringify({type:'conversation.sleep'})});this.close()},20)} close(){this.readyState=3;this.onclose?.()}
+     send(raw){window.testState.sends.push(raw);if(raw.includes('avatar.session.attach')){const m=JSON.parse(raw);window.testAttachReady=()=>this.onmessage?.({data:JSON.stringify({type:'avatar.session.ready',sessionId:m.sessionId})});if(!location.search.includes('delayed-attach'))setTimeout(window.testAttachReady,10)}if(raw.includes('conversation.stop'))setTimeout(()=>{this.onmessage?.({data:JSON.stringify({type:'conversation.sleep'})});this.close()},20)} close(){this.readyState=3;this.onclose?.()}
    };
    window.RTCPeerConnection=class extends EventTarget {
      iceGatheringState='complete';connectionState='new';
      addTransceiver(){}createOffer(){return Promise.resolve({type:'offer',sdp:'test'})}
      setLocalDescription(d){this.localDescription=d;return Promise.resolve()}
-     setRemoteDescription(){setTimeout(()=>{this.connectionState='connected';this.dispatchEvent(new Event('connectionstatechange'))},20);return Promise.resolve()}
+     setRemoteDescription(){setTimeout(()=>{const tracks=['video','audio'].map(kind=>({kind,stop(){}}));const stream=new MediaStream(tracks);for(const track of tracks){const event=new Event('track');Object.assign(event,{track,streams:[stream]});this.dispatchEvent(event)}this.connectionState='connected';this.dispatchEvent(new Event('connectionstatechange'))},20);return Promise.resolve()}
      close(){this.connectionState='closed'}
    };
    window.EventSource=class{close(){}};
@@ -56,6 +61,8 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  assert.equal(await page.getByRole('button',{name:'开始实时咨询'}).count(),0);
  assert.equal(await page.getByRole('button',{name:'启用语音',exact:true}).count(),0);
  assert.equal(await page.getByRole('button',{name:/开启.*声音|关闭播报声音/}).count(),0);
+ assert.equal(await page.locator('audio').count(),0);
+ assert.equal(await page.locator('.avatar-live-video').evaluate(e=>!e.muted&&e.srcObject.getAudioTracks().length===1&&e.srcObject.getVideoTracks().length===1),true);
  assert.equal(await page.locator('main').getAttribute('data-media-connected'),'true');
  assert.equal(await page.evaluate(()=>window.testState.sends.some(s=>s.includes('input_audio.append'))),false);
  assert.equal(await page.evaluate(()=>window.testState.tracksStopped),0);
@@ -126,6 +133,18 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  await page.getByText('此浏览器不支持语音唤醒，请使用支持语音识别的浏览器').waitFor();
  assert.equal(await page.getByRole('button',{name:'启用语音',exact:true}).count(),0);
  assert.equal(await page.evaluate(()=>window.testState.sends.some(s=>s.includes('input_audio.append'))),false);
+ await page.goto(baseUrl+'?delayed-media');
+ await page.waitForFunction(()=>window.testFrameReady&&window.testAttachReady);
+ await page.waitForTimeout(100);
+ assert.equal(await page.evaluate(()=>window.testState.recognitions.length),0);
+ await page.evaluate(()=>window.testFrameReady());
+ await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
+ await page.goto(baseUrl+'?delayed-attach');
+ await page.waitForFunction(()=>window.testAttachReady);
+ await page.waitForTimeout(100);
+ assert.equal(await page.evaluate(()=>window.testState.recognitions.length),0);
+ await page.evaluate(()=>window.testAttachReady());
+ await page.waitForFunction(()=>window.testState.recognitions.some(r=>r.active));
  assert.deepEqual(errors,[]);
  console.log('PASS: preconnected media; no conversation audio before wake; wake without new connection; sleep/end retain media; keyword variants; service errors; panel close');
  } finally {await browser.close()}

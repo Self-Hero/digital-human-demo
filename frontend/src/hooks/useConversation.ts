@@ -147,7 +147,6 @@ export function useConversation(
           try { event = JSON.parse(message.data) as ServerEvent; } catch { return; }
 
           if (event.type === "realtime.ready") {
-            readyRef.current = true; setReady(true);
             reconnectAttempt = 0;
             const activeAvatarSession = avatarSessionIdRef.current;
             if (activeAvatarSession) {
@@ -160,6 +159,10 @@ export function useConversation(
             }
             setError(null);
             setState("idle");
+            return;
+          }
+          if (event.type === 'avatar.session.ready' && event.sessionId === avatarSessionIdRef.current) {
+            readyRef.current = true; setReady(true);
             return;
           }
           if (event.type === 'conversation.sleep') {
