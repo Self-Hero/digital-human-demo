@@ -65,19 +65,42 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: str
     let startupTimer: number | undefined;
     let recognition: Recognition | undefined;
     let previousFinal: { texts: string[]; at: number } | undefined;
+    const retire = (instance: Recognition) => {
+      instance.onend = null; instance.onresult = null; instance.onerror = null; instance.onaudiostart = null;
+      if (recognition === instance) recognition = undefined;
+      try { instance.abort(); } catch { /* The browser may already have ended it. */ }
+    };
     const start = () => {
       if (disposed || waking) return;
+      window.clearTimeout(timer);
       const instance: Recognition = new (constructor())(); recognition = instance;
+      const retry = (failed: boolean) => {
+        if (disposed || waking || recognition !== instance) return;
+        window.clearTimeout(startupTimer);
+        retire(instance);
+        setListening(false);
+        if (failed) {
+          failures++;
+          previousFinal = undefined;
+          setMessage(failures >= 3
+            ? '语音唤醒暂不可用，正在自动重试；请检查网络或重新打开展厅入口'
+            : '语音监听正在重连…');
+        }
+        // Fast recovery for a transient disconnect, bounded backoff for outages.
+        timer = window.setTimeout(start, failures ? Math.min(10000, 1000 * 2 ** (Math.min(failures, 5) - 1)) : 500);
+      };
       instance.lang = 'zh-CN'; instance.continuous = true; instance.interimResults = true;
       instance.maxAlternatives = 5;
       setListening(false);
       instance.onaudiostart = () => {
-        if (disposed || waking) return;
+        if (disposed || waking || recognition !== instance) return;
         window.clearTimeout(startupTimer);
         setListening(true);
-        if (!failures) setMessage('');
+        setMessage(failures ? `正在重新监听，请说“${phrase}”` : '');
       };
       instance.onresult = event => {
+        if (disposed || waking || recognition !== instance) return;
+        setMessage('');
         for (let i = event.resultIndex; i < event.results.length; i++) {
           failures = 0;
           const result = event.results[i];
@@ -107,41 +130,33 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: str
         }
       };
       instance.onerror = event => {
-        if (disposed || waking) return;
+        if (disposed || waking || recognition !== instance) return;
         window.clearTimeout(startupTimer);
         setListening(false);
         if (event.error === 'aborted' || event.error === 'no-speech') return;
-        failures++;
         if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) {
+          retire(instance);
           setNeedsAction(true); setMessage('请在浏览器中允许麦克风；若仍无法监听，请重新打开展厅入口');
-        } else if (event.error === 'network') {
-          setMessage('浏览器语音识别服务连接失败，暂时无法语音唤醒；请检查网络或更换浏览器');
-        } else if (failures >= 3) {
-          setMessage('浏览器语音识别暂不可用，正在等待恢复');
+        } else {
+          // Some browser failures never emit onend. Retire and retry here too.
+          retry(true);
         }
       };
       instance.onend = () => {
-        window.clearTimeout(startupTimer);
-        if (disposed || waking) return;
-        setListening(false);
-        timer = window.setTimeout(start, failures ? Math.min(30000, 2000 * 2 ** failures) : 500);
+        retry(false);
       };
       try {
         startupTimer = window.setTimeout(() => {
-          if (disposed || waking) return;
-          failures++;
-          setListening(false);
-          setMessage('浏览器语音识别未能启动，正在重试；请检查麦克风和浏览器语音服务');
-          instance.abort();
+          retry(true);
         }, 10000);
         instance.start();
       }
-      catch { setNeedsAction(true); setMessage('浏览器未允许自动监听，请重新打开展厅入口并允许麦克风'); }
+      catch { window.clearTimeout(startupTimer); retire(instance); setNeedsAction(true); setMessage('浏览器未允许自动监听，请重新打开展厅入口并允许麦克风'); }
     };
     start();
     return () => {
       disposed = true; window.clearTimeout(timer); window.clearTimeout(startupTimer);
-      if (recognition) { recognition.onend = null; recognition.onresult = null; recognition.onerror = null; recognition.onaudiostart = null; recognition.abort(); }
+      if (recognition) retire(recognition);
       setListening(false);
     };
   }, [phrase, enabled, authorized, needsAction, visible, supported]);
