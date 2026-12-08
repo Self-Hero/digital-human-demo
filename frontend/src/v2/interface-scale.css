@@ -2,14 +2,13 @@
 .realtime-app { --interface-scale: .6; }
 .realtime-app .header > .status,
 .realtime-app .header > .audio-devices,
-.realtime-app .conversation,
 .realtime-app .realtime-composer {
   zoom: var(--interface-scale);
 }
-.realtime-app .conversation {
-  width: calc(60% - 1.75rem);
-  justify-self: center;
-  margin-inline: 0;
+/* Keep the transcript panel's original geometry, scaling only its contents. */
+.realtime-app .conversation > .transcript-heading,
+.realtime-app .conversation > .messages {
+  zoom: var(--interface-scale);
 }
 .realtime-app .realtime-composer {
   width: 60%;
