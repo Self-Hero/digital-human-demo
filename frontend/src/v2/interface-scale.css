@@ -20,6 +20,9 @@
   width: 60%;
   align-self: center;
 }
+.realtime-app .splash-bottom > .start-consultation {
+  width: 100%;
+}
 .realtime-app .toast {
   transform: scale(var(--interface-scale));
   transform-origin: center top;
