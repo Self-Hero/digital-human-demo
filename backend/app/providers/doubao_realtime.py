@@ -41,7 +41,9 @@ class DoubaoRealtimeBridge:
         self._speaking = False
         self._current_turn_id: str | None = None
         self._user_transcript = ""
+        self._asr_results: dict[int, str] = {}
         self._assistant_text = ""
+        self._tts_text = ""
         self._speech_ended_at: float | None = None
         self._response_started_at: float | None = None
         self._first_audio_ms: int | None = None
@@ -301,25 +303,18 @@ class DoubaoRealtimeBridge:
             self._suppress_audio = True
             self._speaking = False
             self._user_transcript = ""
+            self._asr_results.clear()
             await audio_sink.interrupt()
             await send({"type": "playback.clear"})
             await self._notify_activity(True)
             await send({"type": "session.state", "state": "listening"})
         elif 451 <= event < 459:
-            text = self._extract_text(payload)
-            if text:
-                self._user_transcript = self._merge_text(
-                    self._user_transcript, text
-                )[0]
+            self._update_user_transcript(payload)
         elif event == 459:
             await send({"type": "input.speech.stopped"})
             self._user_speaking = False
             self._suppress_audio = False
-            text = self._extract_text(payload)
-            if text:
-                self._user_transcript = self._merge_text(
-                    self._user_transcript, text
-                )[0]
+            self._update_user_transcript(payload)
             self._start_turn()
             await send({"type": "turn.started", "turnId": self._current_turn_id})
             if self._user_transcript:
@@ -334,23 +329,25 @@ class DoubaoRealtimeBridge:
         elif event == 553:
             # ChatTextQueryConfirmed acknowledges user input, not assistant output.
             pass
-        elif 550 <= event < 559 or event in {350, 351}:
-            text = self._extract_text(payload)
-            if text:
+        elif event in {550, 350}:
+            # 550 is a model text delta; 350 is a complete TTS sentence.
+            # They describe the same answer and may arrive interleaved.
+            text = payload.get("content") if event == 550 else self._extract_text(payload)
+            if isinstance(text, str) and text:
                 if self._current_turn_id is None:
                     self._start_turn()
                     await send(
                         {"type": "turn.started", "turnId": self._current_turn_id}
                     )
-                self._assistant_text, delta = self._merge_text(
-                    self._assistant_text, text
-                )
-                if delta:
+                if event == 350:
+                    self._tts_text += text
+                elif isinstance(text, str):
+                    self._assistant_text += text
                     await send(
                         {
                             "type": "assistant.delta",
                             "turnId": self._current_turn_id,
-                            "delta": delta,
+                            "delta": text,
                         }
                     )
         elif event == 359:
@@ -369,12 +366,17 @@ class DoubaoRealtimeBridge:
         self._response_started_at = now
         self._first_audio_ms = None
         self._assistant_text = ""
+        self._tts_text = ""
 
     async def _complete_turn(self, send, audio_sink) -> None:
         if self._current_turn_id is None:
             self._speaking = False
             return
         await audio_sink.flush()
+        # TTS-only responses have no model text stream. Sentence-end (351)
+        # repeats sentence-start text and must not be appended a second time.
+        if not self._assistant_text:
+            self._assistant_text = self._tts_text
         if self._assistant_text:
             await send(
                 {
@@ -410,6 +412,7 @@ class DoubaoRealtimeBridge:
         self._response_started_at = None
         self._first_audio_ms = None
         self._assistant_text = ""
+        self._tts_text = ""
         self._speaking = False
         self._suppress_audio = False
 
@@ -428,6 +431,28 @@ class DoubaoRealtimeBridge:
             if text:
                 return text
         return ""
+
+    def _update_user_transcript(self, payload: dict[str, Any]) -> None:
+        results = payload.get("results")
+        if isinstance(results, list):
+            for position, result in enumerate(results):
+                if not isinstance(result, dict):
+                    continue
+                text = self._extract_text(result)
+                if not text:
+                    continue
+                index = result.get("index", position)
+                if not isinstance(index, int):
+                    index = position
+                self._asr_results[index] = text
+            if self._asr_results:
+                self._user_transcript = "".join(
+                    self._asr_results[index] for index in sorted(self._asr_results)
+                )
+        else:
+            text = self._extract_text(payload)
+            if text:
+                self._user_transcript = text
 
     @staticmethod
     def _merge_text(current: str, incoming: str) -> tuple[str, str]:

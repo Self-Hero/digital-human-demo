@@ -1,12 +1,72 @@
 import importlib.util
 import sys
 import types
+import gc
+import threading
+import weakref
 from pathlib import Path
 
 import pytest
 
 
 np = pytest.importorskip("numpy")
+
+
+def test_session_workers_exit_and_release_last_batch(monkeypatch):
+    module = _load_module(monkeypatch)
+    runtime = object()
+    monkeypatch.setenv("LIVETALKING_GFPGAN", "1")
+    monkeypatch.setenv("LIVETALKING_GFPGAN_ASYNC", "1")
+    monkeypatch.setattr(module, "preload_realtime_gfpgan", lambda: runtime)
+    monkeypatch.setattr(module.RealtimeGFPGANEnhancer, "_enhance_batch", lambda self, frames: frames.copy())
+    for _ in range(20):
+        enhancer = module.RealtimeGFPGANEnhancer()
+        assert enhancer._worker is None  # Failed offers must not leave a worker.
+        frames = np.zeros((2, 8, 8, 3), dtype=np.uint8)
+        ref = weakref.ref(frames)
+        deferred = enhancer.enhance_batch_async(frames)
+        for item in deferred:
+            assert item.ready.wait(2)
+        enhancer._jobs.join()
+        del frames, deferred, item
+        # The worker must not retain its last job while waiting for more audio.
+        gc.collect()
+        assert ref() is None
+        enhancer.close()
+        enhancer.close()
+        assert not enhancer._worker.is_alive()
+        assert enhancer.runtime is runtime
+        assert enhancer._jobs.unfinished_tasks == 0
+
+
+def test_close_releases_queued_waiters_and_finishes_inflight(monkeypatch):
+    module = _load_module(monkeypatch)
+    monkeypatch.setenv("LIVETALKING_GFPGAN", "1")
+    monkeypatch.setenv("LIVETALKING_GFPGAN_ASYNC", "1")
+    monkeypatch.setattr(module, "preload_realtime_gfpgan", lambda: object())
+    entered, release = threading.Event(), threading.Event()
+    def restore(self, frames):
+        entered.set()
+        assert release.wait(3)
+        return frames.copy()
+    monkeypatch.setattr(module.RealtimeGFPGANEnhancer, "_enhance_batch", restore)
+    enhancer = module.RealtimeGFPGANEnhancer()
+    frames = np.zeros((2, 8, 8, 3), dtype=np.uint8)
+    first = enhancer.enhance_batch_async(frames)
+    assert entered.wait(2)
+    queued = enhancer.enhance_batch_async(frames)
+    closer = threading.Thread(target=enhancer.close)
+    closer.start()
+    try:
+        assert all(item.ready.wait(2) for item in queued)
+        assert enhancer.enhance_batch_async(frames) is frames
+    finally:
+        release.set()
+        closer.join(3)
+    assert not closer.is_alive()
+    assert not enhancer._worker.is_alive()
+    assert all(item.ready.is_set() for item in first)
+    assert enhancer._jobs.unfinished_tasks == 0
 
 
 def _load_module(monkeypatch):

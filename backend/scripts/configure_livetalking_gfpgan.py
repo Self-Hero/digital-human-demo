@@ -37,6 +37,13 @@ PATCHED_PASTE = """    def paste_back_frame(self,pred_frame,idx:int):
         bbox = self.coord_list_cycle[idx]
 """
 ASYNC_INFERENCE_MARKER = "self.gfpgan_enhancer.enhance_batch_async(pred)"
+RENDER_CLEANUP = """    def render(self, *args, **kwargs):
+        try:
+            return super().render(*args, **kwargs)
+        finally:
+            self.gfpgan_enhancer.close()
+
+"""
 RESOLVE_FRAME_MARKER = "self.gfpgan_enhancer.resolve_frame(pred_frame)"
 APP_IMPORT_ANCHOR = "from utils.logger import logger\n"
 PATCHED_APP_IMPORT = (
@@ -64,10 +71,15 @@ def configure(source: Path) -> str:
         and PATCHED_AVATAR in text
         and ASYNC_INFERENCE_MARKER in text
         and RESOLVE_FRAME_MARKER in text
+        and RENDER_CLEANUP in text
     ):
         return "already configured"
 
     updated = text
+    if RENDER_CLEANUP not in updated:
+        if "    def render(" in updated:
+            raise RuntimeError("Existing MuseTalk render override requires manual review")
+        updated = _replace_once(updated, "    def paste_back_frame(", RENDER_CLEANUP + "    def paste_back_frame(", "render cleanup insertion")
     if PATCHED_IMPORT not in updated:
         updated = _replace_once(
             updated, IMPORT_ANCHOR, PATCHED_IMPORT, "mouth stabilizer import"

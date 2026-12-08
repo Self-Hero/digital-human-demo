@@ -298,17 +298,12 @@ class RealtimeGFPGANEnhancer:
         self._mouth_gain_cache: dict[tuple[int, int], np.ndarray] = {}
         self._jobs: queue.Queue = queue.Queue(maxsize=2)
         self._worker = None
+        self._lifecycle_lock = threading.Lock()
+        self._closed = threading.Event()
 
         if self.enabled:
             self.runtime = preload_realtime_gfpgan()
             self.enabled = self.runtime is not None
-        if self.enabled and self.async_enabled:
-            self._worker = threading.Thread(
-                target=self._run_worker,
-                name="livetalking-gfpgan",
-                daemon=True,
-            )
-            self._worker.start()
 
         if self.enabled:
             logger.info(
@@ -421,17 +416,45 @@ class RealtimeGFPGANEnhancer:
 
     def enhance_batch_async(self, frames: np.ndarray):
         """Queue restoration while allowing MuseTalk to start its next batch."""
-        if not self.enabled or not self.async_enabled or self._worker is None:
+        if self._closed.is_set():
+            return frames
+        if not self.enabled or not self.async_enabled:
             return self._enhance_batch(frames)
 
         deferred = [_DeferredFrame(frame) for frame in frames]
-        try:
-            self._jobs.put_nowait((frames, deferred))
-        except queue.Full:
-            self._bypass_count += 1
-            logger.warning("Realtime GFPGAN queue full; bypassing one batch")
-            return frames
+        with self._lifecycle_lock:
+            if self._closed.is_set():
+                return frames
+            if self._worker is None:
+                self._worker = threading.Thread(
+                    target=self._run_worker, name="livetalking-gfpgan", daemon=True
+                )
+                self._worker.start()
+            try:
+                self._jobs.put_nowait((frames, deferred))
+            except queue.Full:
+                self._bypass_count += 1
+                logger.warning("Realtime GFPGAN queue full; bypassing one batch")
+                return frames
         return deferred
+
+    def close(self) -> None:
+        """Release session work without unloading the shared restoration model."""
+        with self._lifecycle_lock:
+            self._closed.set()
+            while True:
+                try:
+                    _, deferred = self._jobs.get_nowait()
+                except queue.Empty:
+                    break
+                for item in deferred:
+                    item.ready.set()
+                self._jobs.task_done()
+            worker = self._worker
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=5)
+            if worker.is_alive():
+                logger.warning("Realtime GFPGAN worker is still finishing its batch")
 
     def resolve_frame(self, frame):
         if not isinstance(frame, _DeferredFrame):
@@ -443,16 +466,24 @@ class RealtimeGFPGANEnhancer:
         return frame.result
 
     def _run_worker(self) -> None:
-        while True:
-            frames, deferred = self._jobs.get()
+        while not self._closed.is_set():
             try:
-                restored = self._enhance_batch(frames)
-                for item, result in zip(deferred, restored):
-                    item.result = result
-            except Exception:
-                logger.exception("Realtime GFPGAN worker failed; bypassing batch")
-                self.enabled = False
-            finally:
-                for item in deferred:
-                    item.ready.set()
-                self._jobs.task_done()
+                job = self._jobs.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            self._process_job(job)
+            del job
+
+    def _process_job(self, job) -> None:
+        frames, deferred = job
+        try:
+            restored = frames if self._closed.is_set() else self._enhance_batch(frames)
+            for item, result in zip(deferred, restored):
+                item.result = result
+        except Exception:
+            logger.exception("Realtime GFPGAN worker failed; bypassing batch")
+            self.enabled = False
+        finally:
+            for item in deferred:
+                item.ready.set()
+            self._jobs.task_done()

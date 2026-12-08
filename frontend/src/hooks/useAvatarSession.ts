@@ -181,7 +181,9 @@ export function useAvatarSession() {
       const offerController = new AbortController();
       const offerTimeout = window.setTimeout(
         () => offerController.abort(),
-        15_000,
+        // Cold avatar allocation can exceed 15s after a service restart.
+        // Keep the request bounded without cancelling healthy initialization.
+        45_000,
       );
       let response: Response;
       try {

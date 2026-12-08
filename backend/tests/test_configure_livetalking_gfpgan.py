@@ -14,6 +14,7 @@ from scripts.configure_livetalking_gfpgan import (
     PATCHED_INFERENCE,
     PATCHED_PASTE,
     SYNC_INFERENCE,
+    RENDER_CLEANUP,
     configure,
     configure_app,
 )
@@ -43,7 +44,24 @@ def test_configure_gfpgan_is_idempotent(tmp_path: Path) -> None:
     assert PATCHED_AVATAR in first_text
     assert PATCHED_INFERENCE in first_text
     assert PATCHED_PASTE in first_text
+    assert RENDER_CLEANUP in first_text
     assert source.with_suffix(".py.before-gfpgan").read_text(encoding="utf-8") == original
+
+
+def test_render_cleanup_runs_even_when_parent_raises():
+    class Parent:
+        def render(self, *args, **kwargs):
+            raise RuntimeError("render failed")
+    import types
+    import pytest
+    namespace = {"Parent": Parent}
+    exec("class Avatar(Parent):\n" + RENDER_CLEANUP, namespace)
+    closed = []
+    avatar = namespace["Avatar"]()
+    avatar.gfpgan_enhancer = types.SimpleNamespace(close=lambda: closed.append(True))
+    with pytest.raises(RuntimeError, match="render failed"):
+        avatar.render(object())
+    assert closed == [True]
 
 
 def test_configure_migrates_synchronous_hook(tmp_path: Path) -> None:

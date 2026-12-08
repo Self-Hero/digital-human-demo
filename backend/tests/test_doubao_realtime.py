@@ -211,3 +211,47 @@ def test_unknown_realtime_provider_is_rejected() -> None:
         assert "Unsupported realtime provider" in str(exc)
     else:
         raise AssertionError("unknown realtime provider should fail")
+
+
+def test_interleaved_tts_sentences_do_not_duplicate_model_deltas() -> None:
+    async def scenario():
+        bridge = DoubaoRealtimeBridge(Settings(_env_file=None))
+        events = []
+        async def send(event):
+            events.append(event)
+        frames = [
+            (350, {"text": "好好学习 AI。"}),
+            (550, {"content": "好"}), (550, {"content": "好"}),
+            (351, {"text": "好好学习 AI。"}),
+            (550, {"content": "学习"}), (550, {"content": " "}),
+            (550, {"content": "AI。"}), (559, {}), (359, {}),
+            (350, {"text": "只有语音。"}),
+            (351, {"text": "只有语音。"}), (359, {}),
+        ]
+        sink = FakeAudioSink()
+        await bridge._forward_upstream(FakeUpstream([
+            server_message(event=e, payload=p) for e, p in frames
+        ]), send, sink)
+        assert "".join(e["delta"] for e in events if e["type"] == "assistant.delta") == "好好学习 AI。"
+        assert [e["text"] for e in events if e["type"] == "assistant.done"] == ["好好学习 AI。", "只有语音。"]
+        assert sink.flush_count == 2
+    asyncio.run(scenario())
+
+
+def test_asr_revisions_replace_hypothesis_and_reset_between_utterances() -> None:
+    async def scenario():
+        bridge = DoubaoRealtimeBridge(Settings(_env_file=None))
+        events = []
+        async def send(event):
+            events.append(event)
+        frames = [(450, {}),
+                  (451, {"results": [{"index": 0, "text": "潘园你"}]}),
+                  (451, {"results": [{"index": 0, "text": "潘垣您好。", "is_interim": False}]}),
+                  (451, {"results": [{"index": 1, "text": "请介绍自己。"}]}),
+                  (459, {}), (359, {}), (450, {}),
+                  (451, {"results": [{"index": 0, "text": "谢谢。"}]}), (459, {})]
+        await bridge._forward_upstream(FakeUpstream([
+            server_message(event=e, payload=p) for e, p in frames
+        ]), send, FakeAudioSink())
+        assert [e["text"] for e in events if e["type"] == "transcript.user"] == ["潘垣您好。请介绍自己。", "谢谢。"]
+    asyncio.run(scenario())
