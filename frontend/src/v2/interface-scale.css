@@ -1,0 +1,23 @@
+/* Scale UI groups once, independently of the full-size stage and media. */
+.realtime-app { --interface-scale: .6; }
+.realtime-app .header > .status,
+.realtime-app .header > .audio-devices,
+.realtime-app .splash-bottom,
+.realtime-app .conversation,
+.realtime-app .realtime-composer {
+  zoom: var(--interface-scale);
+}
+.realtime-app .conversation {
+  width: calc(60% - 1.75rem);
+  justify-self: center;
+  margin-inline: 0;
+}
+.realtime-app .realtime-composer {
+  width: 60%;
+  justify-self: center;
+}
+.realtime-app .splash-bottom { width: 60%; }
+.realtime-app .toast {
+  transform: scale(var(--interface-scale));
+  transform-origin: center top;
+}
