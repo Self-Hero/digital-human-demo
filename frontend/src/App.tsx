@@ -46,7 +46,8 @@ export default function App() {
 
   const wake = useWakeWord(`${currentPersona().name}院士您好`,
     visible && access.presenceReady && access.ownsConversation && conversation.ready &&
-    !conversation.active && mediaReady && avatar.connectionState === 'connected', conversation.wakeConversation);
+    !conversation.active && mediaReady && avatar.connectionState === 'connected', conversation.wakeConversation,
+    access.clientId, conversation.inputDeviceId);
 
   useEffect(() => {
     if (!visible || !access.presenceReady ||

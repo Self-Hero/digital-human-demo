@@ -60,6 +60,9 @@ async def session_realtime(websocket: WebSocket, session_id: str) -> None:
             await websocket.close(code=1000)
         else:
             await bridge.run(websocket)
+    except WebSocketDisconnect:
+        # A peer can disappear between provider completion and our close frame.
+        pass
     finally:
         await container.sessions.remove(session_id)
 

@@ -13,6 +13,28 @@ class ShortRealtimeBridge:
         await websocket.send_json({"type": "test.complete"})
 
 
+@pytest.mark.parametrize('disconnect_at', ['bridge', 'close'])
+def test_realtime_peer_disconnect_always_releases_session(monkeypatch, disconnect_at):
+    from app.api.routes.sessions import session_realtime
+    removed = []
+    class Sessions:
+        def get(self, session_id): return object()
+        def claim(self, session_id): return True
+        async def remove(self, session_id): removed.append(session_id)
+    class Socket:
+        query_params = {'exhibition': '1'}
+        async def accept(self): pass
+        async def close(self, **kwargs): raise WebSocketDisconnect(1006)
+    async def exhibition(bridge, websocket):
+        if disconnect_at == 'bridge': raise WebSocketDisconnect(1006)
+    from types import SimpleNamespace
+    monkeypatch.setattr('app.api.routes.sessions.container', SimpleNamespace(sessions=Sessions()))
+    monkeypatch.setattr('app.api.routes.sessions.create_realtime_bridge', lambda *args: object())
+    monkeypatch.setattr('app.api.routes.sessions.run_exhibition', exhibition)
+    asyncio.run(session_realtime(Socket(), 'closing-session'))
+    assert removed == ['closing-session']
+
+
 def test_realtime_websocket_removes_session_when_bridge_finishes(monkeypatch) -> None:
     monkeypatch.setattr(
         "app.api.routes.sessions.create_realtime_bridge",

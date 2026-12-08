@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     avatar_provider: str = "mock"
 
     realtime_provider: str = "doubao"
+    wake_model_path: str = ""
+    wake_persona_name: str = ""
 
     doubao_app_id: str = ""
     doubao_access_key: str = ""

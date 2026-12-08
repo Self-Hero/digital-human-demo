@@ -93,7 +93,7 @@ export function AudioDevices({ audio, inputId, selectInput, microphoneActive }: 
         {outputId && !options('audiooutput').some(d => d.deviceId === outputId) && <option value={outputId}>之前选择的播放设备</option>}
         {options('audiooutput').map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `扬声器 ${i + 1}`}</option>)}
       </select></label>
-      <p>{microphoneActive ? '请先结束对话，再切换收音设备。' : '选择会保存在此浏览器。浏览器语音唤醒使用系统默认麦克风；此处收音选择用于唤醒后的对话。'}</p>
+      <p>{microphoneActive ? '请先结束对话，再切换收音设备。' : '选择会保存在此浏览器。本地语音唤醒和对话使用相同的收音设备。'}</p>
       {!supportsOutput && <p>此浏览器不支持选择音响，请在系统声音设置中切换。</p>}
       <button className="auxiliary-button" disabled={loading || microphoneActive} onClick={() => void authorize()}>{loading ? '正在读取…' : '授权并刷新设备'}</button>
       {error && <p role="alert">{error}</p>}

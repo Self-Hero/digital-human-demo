@@ -8,7 +8,7 @@ const nameSounds: Record<string, string> = {
   '杨代常': '[杨扬阳][代待戴][常长昌]',
   '李德仁': '李[德得][仁人任]',
   '冯裕才': '冯[裕育玉宇][才材财]',
-  '潘垣': '[潘攀][垣源原元园圆]',
+  '潘垣': '[潘攀][垣源原元园圆员]',
 };
 
 export function matchesWakeText(text: string, phrase: string) {
