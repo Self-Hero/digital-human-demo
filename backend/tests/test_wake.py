@@ -5,6 +5,18 @@ from starlette.websockets import WebSocketDisconnect
 from app.main import app
 from app.services.wake import wake_match, canonical_greeting
 
+@pytest.mark.parametrize('name', ['冯裕才', '杨代常', '闫大鹏', '马新强', '赵梓森', '李德仁', '潘垣'])
+def test_expanded_addresses(name):
+    names = ['冯裕才', '杨代常', '闫大鹏', '马新强', '赵梓森', '李德仁', '潘垣']
+    titles = ['董', '老师', '总'] if name in names[:4] else ['老师', '总', '教授', '院士']
+    for address in [name + '老师', name, *[name[0] + title for title in titles]]:
+        for greeting in ['您好', '你好']:
+            assert wake_match(address + greeting + '，请介绍自己', name)
+        assert not wake_match(address + '的介绍', name)
+        for other in names:
+            if other != name:
+                assert not wake_match(address + '您好', other)
+
 @pytest.mark.parametrize('name,text', [
     ('马新强','马新强董事长您好'), ('闫大鹏','严大鹏董事长你好'),
     ('赵梓森','赵子森院士您好'), ('杨代常','杨待常你好'),

@@ -24,3 +24,39 @@
   transform: scale(var(--interface-scale));
   transform-origin: center top;
 }
+.realtime-app .wake-prompt {
+  position: absolute;
+  z-index: 3;
+  top: 56%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 10px 18px 10px 10px;
+  border: 1px solid rgba(215, 184, 120, .65);
+  border-radius: 999px;
+  background: rgba(22, 24, 25, .78);
+  color: #f4ede0;
+  font-size: 14px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+.realtime-app .wake-prompt strong { color: #e4c68c; font-weight: 600; }
+.realtime-app .wake-prompt-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(215, 184, 120, .16);
+  color: #e4c68c;
+}
+.realtime-app .wake-prompt-icon svg { width: 18px; height: 18px; }
+@media (max-height: 620px) {
+  .realtime-app .wake-prompt { top: 40%; font-size: 12px; padding: 6px 12px 6px 6px; }
+}

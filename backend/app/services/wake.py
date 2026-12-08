@@ -14,10 +14,18 @@ NAME_SOUNDS = {
 CHAIRMEN = {'冯裕才', '杨代常', '闫大鹏', '马新强'}
 
 
-def wake_match(text: str, name: str) -> bool:
+def wake_pattern(name: str) -> str:
     pattern = NAME_SOUNDS.get(name)
+    if not pattern:
+        return r'(?!)'
     title = r'[董懂]事[长常]' if name in CHAIRMEN else r'院[士仕事式]'
-    return bool(pattern and re.search(pattern + '(?:' + title + r')?[您你]好', re.sub(r'\W', '', text)))
+    surname = pattern[:pattern.index(']') + 1] if pattern.startswith('[') else pattern[0]
+    short_titles = r'[董懂]|老师|总' if name in CHAIRMEN else r'老师|总|教授|院[士仕事式]'
+    return rf'(?:{pattern}(?:{title}|老师)?|{surname}(?:{short_titles}))[您你]好'
+
+
+def wake_match(text: str, name: str) -> bool:
+    return bool(re.search(wake_pattern(name), re.sub(r'\W', '', text)))
 
 
 def canonical_greeting(text: str, name: str) -> str:
