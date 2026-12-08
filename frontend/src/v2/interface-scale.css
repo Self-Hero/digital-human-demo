@@ -2,7 +2,6 @@
 .realtime-app { --interface-scale: .6; }
 .realtime-app .header > .status,
 .realtime-app .header > .audio-devices,
-.realtime-app .splash-bottom,
 .realtime-app .conversation,
 .realtime-app .realtime-composer {
   zoom: var(--interface-scale);
@@ -16,7 +15,12 @@
   width: 60%;
   justify-self: center;
 }
-.realtime-app .splash-bottom { width: 60%; }
+/* Biography stays at its original size; only the other standby controls shrink. */
+.realtime-app .splash-bottom > :not(.assistant-caption) {
+  zoom: var(--interface-scale);
+  width: 60%;
+  align-self: center;
+}
 .realtime-app .toast {
   transform: scale(var(--interface-scale));
   transform-origin: center top;

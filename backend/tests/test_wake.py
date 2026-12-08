@@ -6,9 +6,9 @@ from app.main import app
 from app.services.wake import wake_match, canonical_greeting
 
 @pytest.mark.parametrize('name,text', [
-    ('马新强','马新强院士您好'), ('闫大鹏','严大鹏院士你好'),
+    ('马新强','马新强董事长您好'), ('闫大鹏','严大鹏董事长你好'),
     ('赵梓森','赵子森院士您好'), ('杨代常','杨待常你好'),
-    ('李德仁','李德仁院士您好'), ('冯裕才','冯育才院士您好'),
+    ('李德仁','李德仁院士您好'), ('冯裕才','冯育才董事长您好'),
     ('潘垣','潘源院士你好'),
 ])
 def test_names_match_only_full_greeting(name, text):
@@ -21,7 +21,7 @@ def test_names_match_only_full_greeting(name, text):
 def wake_setup(monkeypatch):
     from app.api.routes import wake
     settings = SimpleNamespace(wake_model_path='test-model', wake_persona_name='马新强')
-    state = {'owner': True, 'active': False, 'text': '马新强院士您好，请介绍自己'}
+    state = {'owner': True, 'active': False, 'text': '马新强董事长您好，请介绍自己'}
     class Access:
         async def snapshot(self, client_id):
             return SimpleNamespace(owns_conversation=state['owner'], conversation_in_progress=state['active'])
@@ -70,13 +70,21 @@ def test_wake_rechecks_ownership_and_ignores_nonwake(wake_setup):
 
 
 def test_wake_allows_a_short_pause_between_name_and_greeting(wake_setup, monkeypatch):
-    texts = iter(['马新强院士', '您好，请介绍一下自己'])
+    texts = iter(['马新强董事长', '您好，请介绍一下自己'])
     monkeypatch.setattr('app.api.routes.wake.recognize', lambda *args: next(texts))
     with TestClient(app) as client:
         with client.websocket_connect('/api/v1/wake/audio?clientId=owner') as ws:
             ws.receive_json()
             ws.send_bytes(bytes(3200)); ws.send_bytes(bytes(3200))
-            assert ws.receive_json() == {'type':'wake.detected', 'text':'马新强院士您好，请介绍一下自己'}
+            assert ws.receive_json() == {'type':'wake.detected', 'text':'马新强董事长您好，请介绍一下自己'}
+
+
+@pytest.mark.parametrize('name', ['冯裕才', '杨代常', '闫大鹏', '马新强'])
+def test_chairman_wake_title_and_homophones(name):
+    for greeting in ['董事长您好', '董事长你好', '懂事长您好', '董事常你好', '您好']:
+        assert wake_match(name + greeting, name)
+    for text in [name + '院士您好', name + '董事长的介绍', '董事长您好', '李德仁董事长您好']:
+        assert not wake_match(text, name)
 
 
 def test_wake_rejects_duplicate_recognizer(wake_setup):

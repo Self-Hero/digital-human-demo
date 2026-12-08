@@ -11,9 +11,13 @@ NAME_SOUNDS = {
     '潘垣': '[潘攀][垣源原元园圆员]',
 }
 
+CHAIRMEN = {'冯裕才', '杨代常', '闫大鹏', '马新强'}
+
+
 def wake_match(text: str, name: str) -> bool:
     pattern = NAME_SOUNDS.get(name)
-    return bool(pattern and re.search(pattern + r'(?:院[士仕事式])?[您你]好', re.sub(r'\W', '', text)))
+    title = r'[董懂]事[长常]' if name in CHAIRMEN else r'院[士仕事式]'
+    return bool(pattern and re.search(pattern + '(?:' + title + r')?[您你]好', re.sub(r'\W', '', text)))
 
 
 def canonical_greeting(text: str, name: str) -> str:

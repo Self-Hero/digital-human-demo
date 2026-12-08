@@ -6,6 +6,7 @@ import { useConversationAccess } from "./hooks/useConversationAccess";
 import { useConversation } from "./hooks/useConversation";
 import { useWakeWord } from './hooks/useWakeWord';
 import { currentPersona } from './personas';
+import { wakePhraseFor } from './wakeText';
 
 export default function App() {
   const avatar = useAvatarSession();
@@ -44,7 +45,7 @@ export default function App() {
     void release();
   }, [disconnect, release, stopMicrophone]);
 
-  const wake = useWakeWord(`${currentPersona().name}院士您好`,
+  const wake = useWakeWord(wakePhraseFor(currentPersona().name),
     visible && access.presenceReady && access.ownsConversation && conversation.ready &&
     !conversation.active && mediaReady && avatar.connectionState === 'connected', conversation.wakeConversation,
     access.clientId, conversation.inputDeviceId);

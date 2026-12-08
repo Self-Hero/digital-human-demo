@@ -1,5 +1,9 @@
 export const normalizeWakeText = (value: string) => value.replace(/[\s\p{P}\p{S}]/gu, '');
 
+// Wake address is independent of the displayed biography/title.
+const chairmen = new Set(['冯裕才', '杨代常', '闫大鹏', '马新强']);
+export const wakePhraseFor = (name: string) => `${name}${chairmen.has(name) ? '董事长' : '院士'}您好`;
+
 // Only known persona-name homophones: no arbitrary edit-distance matching.
 const nameSounds: Record<string, string> = {
   '马新强': '马[新心欣鑫][强墙]',
@@ -14,8 +18,9 @@ const nameSounds: Record<string, string> = {
 export function matchesWakeText(text: string, phrase: string) {
   const normalized = normalizeWakeText(text);
   const full = normalizeWakeText(phrase);
-  const name = full.replace(/院士[您你]好$/, '');
+  const name = full.replace(/(?:院士|董事长)[您你]好$/, '');
   const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const namePattern = nameSounds[name] ?? escape(name);
-  return new RegExp(`${namePattern}(?:院[士仕事式])?[您你]好`).test(normalized);
+  const titlePattern = chairmen.has(name) ? '[董懂]事[长常]' : '院[士仕事式]';
+  return new RegExp(`${namePattern}(?:${titlePattern})?[您你]好`).test(normalized);
 }
