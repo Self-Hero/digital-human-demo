@@ -97,7 +97,7 @@ def test_legacy_headers_and_session_contract() -> None:
     assert headers["X-Api-App-Key"] == "app-key"
     assert headers["X-Api-Connect-Id"]
     assert session["tts"]["speaker"] == "S_clone"
-    assert session["tts"]["speech_rate"] == -15
+    assert session["tts"]["audio_config"]["speech_rate"] == -15
     assert session["tts"]["audio_config"] == {
         "channel": 1,
         "format": "pcm_s16le",
