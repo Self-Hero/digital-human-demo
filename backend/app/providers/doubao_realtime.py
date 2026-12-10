@@ -78,6 +78,7 @@ class DoubaoRealtimeBridge:
             "asr": {"extra": {"end_smooth_window_ms": 1_500}},
             "tts": {
                 "speaker": self._settings.doubao_realtime_voice,
+                "speech_rate": self._settings.speech_rate,
                 "audio_config": {
                     "channel": 1,
                     "format": "pcm_s16le",
