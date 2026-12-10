@@ -58,6 +58,9 @@ class MouthTemporalStabilizer:
         self.local_mask_feather = _env_float(
             "LIVETALKING_MOUTH_MASK_FEATHER", 0.035, 0.01, 0.08
         )
+        self.geometry_scale = _env_float(
+            "LIVETALKING_MOUTH_GEOMETRY_SCALE", 1.0, 1.0, 1.15
+        )
         self.optical_flow = _env_enabled(
             "LIVETALKING_MOUTH_OPTICAL_FLOW", "0"
         )
@@ -290,6 +293,20 @@ class MouthTemporalStabilizer:
         reference = reference_frame[y1:y2, x1:x2]
         if generated.size == 0:
             return generated_frame
+
+        if self.geometry_scale > 1.0001:
+            center = (
+                generated.shape[1] * 0.5,
+                generated.shape[0] * self.local_mask_center_y,
+            )
+            matrix = cv2.getRotationMatrix2D(center, 0.0, self.geometry_scale)
+            generated = cv2.warpAffine(
+                generated,
+                matrix,
+                (generated.shape[1], generated.shape[0]),
+                flags=cv2.INTER_LINEAR,
+                borderMode=cv2.BORDER_REFLECT101,
+            )
 
         mask = self._local_face_mask(generated.shape[0], generated.shape[1])
         processed = self._match_boundary_color(generated, reference, mask)
