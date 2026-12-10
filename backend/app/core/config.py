@@ -28,6 +28,8 @@ class Settings(BaseSettings):
         "wss://openspeech.bytedance.com/api/v3/realtime/dialogue"
     )
     doubao_realtime_voice: str = "zh_male_xiaotian_jupiter_bigtts"
+    # Doubao realtime TTS speech-rate adjustment. 0 keeps the provider default.
+    speech_rate: int = 0
     doubao_bot_name: str = "数字人"
     doubao_system_role: str = "你是一名专业、可靠的中文数字人助手。"
     doubao_speaking_style: str = (
