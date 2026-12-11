@@ -125,7 +125,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
     resumePlayback();
     void (onStartConversation ?? conversation.wakeConversation)(wakePhraseFor(person.name));
   };
-  const wakeLabel = pending ? '正在连接，请稍候…' : busy ? '当前数字人使用中' : wake.message || (wake.listening ? <>请说 “<strong>{shortWakePhraseFor(person.name)}</strong>” 开启对话</> : wake.needsAction ? '允许麦克风后即可语音唤醒' : avatarMode === 'vidu' ? '正在监听唤醒词…' : '正在准备语音唤醒…');
+  const wakeLabel = pending ? '正在连接数字人…' : busy ? '当前数字人使用中' : wake.message || (wake.listening || avatarMode === 'vidu' ? <>请说 “<strong>{shortWakePhraseFor(person.name)}</strong>” 开启对话</> : wake.needsAction ? '允许麦克风后即可语音唤醒' : '正在准备语音唤醒…');
   return <main className={`app realtime-app${conversing ? " consulting" : ""}`} data-media-connected={connected} data-state={conversing ? conversation.state : pending ? "connecting" : "idle"}>
     <div className="stage" onClick={resumePlayback}>
       <video className="avatar-live-video" ref={video} autoPlay playsInline aria-label={`${person.name}实时数字人`} />
