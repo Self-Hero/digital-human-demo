@@ -21,9 +21,11 @@ interface Props {
   wake: ReturnType<typeof useWakeWord>;
   onDisconnect: () => void;
   onMediaReady: (ready: boolean) => void;
+  onStartConversation?: (text: string) => Promise<void>;
+  avatarMode?: 'local' | 'vidu';
 }
 
-export function ConsultationV2({ avatar, conversation, access, wake, onDisconnect, onMediaReady }: Props) {
+export function ConsultationV2({ avatar, conversation, access, wake, onDisconnect, onMediaReady, onStartConversation, avatarMode = 'local' }: Props) {
   const person = currentPersona();
   const connected = avatar.connectionState === "connected";
   const conversing = connected && conversation.active;
@@ -119,6 +121,11 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
     void video.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
   };
 
+  const start = () => {
+    resumePlayback();
+    void (onStartConversation ?? conversation.wakeConversation)(wakePhraseFor(person.name));
+  };
+  const wakeLabel = pending ? '正在连接，请稍候…' : busy ? '当前数字人使用中' : wake.message || (wake.listening ? <>请说 “<strong>{shortWakePhraseFor(person.name)}</strong>” 开启对话</> : wake.needsAction ? '允许麦克风后即可语音唤醒' : avatarMode === 'vidu' ? '正在监听唤醒词…' : '正在准备语音唤醒…');
   return <main className={`app realtime-app${conversing ? " consulting" : ""}`} data-media-connected={connected} data-state={conversing ? conversation.state : pending ? "connecting" : "idle"}>
     <div className="stage" onClick={resumePlayback}>
       <video className="avatar-live-video" ref={video} autoPlay playsInline aria-label={`${person.name}实时数字人`} />
@@ -145,7 +152,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
         <p className="input-hint">直接开口即可提问，回答中也可随时打断</p>
       </footer>
     </>}
-    {!conversing && <p className="wake-prompt" role="status"><span className="wake-prompt-icon"><Mic aria-hidden="true" /></span><span>{pending ? '正在连接，请稍候…' : busy ? '当前数字人使用中' : wake.message || (wake.listening ? <>请说 “<strong>{shortWakePhraseFor(person.name)}</strong>” 开启对话</> : wake.needsAction ? '允许麦克风后即可语音唤醒' : '正在准备语音唤醒…')}</span></p>}
+    {!conversing && <p className="wake-prompt" role="status"><span className="wake-prompt-icon"><Mic aria-hidden="true" /></span><span>{wakeLabel}</span></p>}
     {!conversing && <section className="splash"><div className="splash-bottom">
       <div className="assistant-caption">
         <p className="intro-eyebrow">AI 数字人 · 实时语音咨询</p>
@@ -154,7 +161,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
         <div className="intro-affiliations">{person.affiliations.map(item => <p key={item.organization}><strong>{item.organization}</strong><span>{item.position}</span></p>)}</div>
       </div>
       {busy && <button className="reclaim-button" disabled={access.reclaimPending} onClick={() => void access.reclaimInactive()}>{access.reclaimPending ? "正在检查" : "尝试释放闲置会话"}</button>}
-      <button className="start-consultation" disabled={busy || !connected || !conversation.ready || !access.ownsConversation} onClick={() => { resumePlayback(); void conversation.wakeConversation(wakePhraseFor(person.name)); }}><span className="enter-icon"><Mic aria-hidden="true" /></span><span id="enterLabel">开始实时咨询</span><Wave className="enter-wave" /></button>
+      <button className="start-consultation" disabled={busy || (avatarMode !== 'vidu' && (!connected || !conversation.ready || !access.ownsConversation))} onClick={start}><span className="enter-icon"><Mic aria-hidden="true" /></span><span id="enterLabel">开始实时咨询</span><Wave className="enter-wave" /></button>
     </div></section>}
     {(blocked || (conversing && conversation.needsAudioActivation)) && connected && <p className="toast" role="status">浏览器阻止了自动播放或收音，请通过展厅启动器重新打开页面</p>}
     {error && <div className="toast" role="alert">{error}</div>}
