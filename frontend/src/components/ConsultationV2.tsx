@@ -44,16 +44,17 @@ export function ConsultationV2({ avatar, conversation, access, wake, startPendin
   const error = userFacingError(access.error ?? avatar.error ?? (connected ? conversation.error : null));
   const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || "avatar-poster.jpg");
   const configuredIdle = import.meta.env.VITE_AVATAR_IDLE_IMAGE;
-  // Empty VITE_AVATAR_IDLE_VIDEO = image-only standby (poster / idle image).
   const configuredIdleVideo = import.meta.env.VITE_AVATAR_IDLE_VIDEO;
+  const isVidu = avatar.mode === "vidu";
+  const isLiveTalking = avatar.mode === "livetalking";
   const idleSource =
-    configuredIdleVideo === undefined
+    isLiveTalking && configuredIdleVideo === undefined
       ? appPath("avatar-idle.mp4")
-      : configuredIdleVideo
+      : isLiveTalking && configuredIdleVideo
         ? appPath(configuredIdleVideo)
         : "";
-  const showIdle = !!configuredIdle && connected && !avatar.playbackSpeaking && conversation.state !== "speaking";
-  const showIdleVideo = !!idleSource && !hasFrame && !showIdle;
+  const showIdleImage = !!configuredIdle && isVidu && !hasFrame;
+  const showIdleVideo = !!idleSource && isLiveTalking && !hasFrame;
   const mediaStream = useMemo(() => {
     if (avatar.mode === "vidu") return null;
     const picture = avatar.videoStream?.getVideoTracks()[0];
@@ -139,7 +140,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, startPendin
 
   const resumePlayback = () => {
     if (showIdleVideo) void idleVideo.current?.play().catch(() => undefined);
-    if (avatar.mode === "vidu") {
+    if (isVidu) {
       void avatar.resume().then(() => setBlocked(false)).catch(() => setBlocked(true));
       return;
     }
@@ -151,7 +152,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, startPendin
       <video className={`avatar-live-video${avatar.mode === "vidu" ? " is-rtc" : ""}`} ref={video} autoPlay playsInline aria-label={`${person.name}实时数字人`} />
       {avatar.mode === "vidu" && <div className="avatar-rtc-view" ref={rtcView} aria-label={`${person.name}实时数字人`} />}
       {idleSource && <video className="avatar-idle-video" ref={idleVideo} src={idleSource} autoPlay loop muted playsInline preload="auto" hidden={!showIdleVideo} onPlaying={() => setIdleHasFrame(true)} onError={() => setIdleHasFrame(false)} aria-label={`${person.name}待机视频`} />}
-      <img className="stage-poster" src={showIdle ? appPath(configuredIdle) : poster} hidden={!showIdle && (hasFrame || idleHasFrame)} alt="" aria-hidden="true" onError={(event) => { event.currentTarget.hidden = true; }} />
+      <img className="stage-poster" src={showIdleImage ? appPath(configuredIdle) : poster} hidden={!showIdleImage && (hasFrame || idleHasFrame)} alt="" aria-hidden="true" onError={(event) => { event.currentTarget.hidden = true; }} />
       <div className="stage-shade" />
     </div>
     <header className="header">
