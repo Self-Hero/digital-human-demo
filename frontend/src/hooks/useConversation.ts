@@ -71,6 +71,7 @@ export function useConversation(
   const avatarSessionIdRef = useRef(avatarSessionId);
   const microphoneGeneration = useRef(0);
   const microphonePending = useRef(false);
+  const localInterruptSent = useRef(false);
   const [inputDeviceId, setInputDeviceId] = useState(() => {
     try { return localStorage.getItem('audio-input-device') || ''; } catch { return ''; }
   });
@@ -92,6 +93,7 @@ export function useConversation(
   const releaseMicrophone = useCallback(() => {
     microphoneGeneration.current += 1;
     microphonePending.current = false;
+    localInterruptSent.current = false;
     processorRef.current?.disconnect();
     microphoneSourceRef.current?.disconnect();
     silentGainRef.current?.disconnect();
@@ -174,6 +176,9 @@ export function useConversation(
           }
           if (event.type === "session.state" && event.state) {
             setState(event.state);
+            playbackRef.current = event.state === "speaking";
+            if (event.state === "speaking") localInterruptSent.current = false;
+            if (event.state !== "speaking") localInterruptSent.current = false;
             return;
           }
           if (event.type === 'input.speech.started' || event.type === 'input.speech.stopped') {
@@ -217,6 +222,13 @@ export function useConversation(
                   item.id === existingId ? { ...item, text: event.text! } : item,
                 ),
               );
+            } else {
+              const id = makeId("assistant");
+              assistantItemByTurn.current.set(event.turnId, id);
+              setTranscript((items) => [
+                ...items,
+                { id, role: "assistant", text: event.text! },
+              ]);
             }
             return;
           }
@@ -366,6 +378,16 @@ export function useConversation(
       processor.onaudioprocess = (audioEvent) => {
         const activeSocket = socketRef.current;
         if (!activeRef.current || !activeSocket || activeSocket.readyState !== WebSocket.OPEN) return;
+        const samples = audioEvent.inputBuffer.getChannelData(0);
+        if (playbackRef.current && !localInterruptSent.current) {
+          let energy = 0;
+          for (let index = 0; index < samples.length; index += 1) energy += samples[index] * samples[index];
+          const rms = Math.sqrt(energy / Math.max(1, samples.length));
+          if (rms >= 0.02) {
+            localInterruptSent.current = true;
+            activeSocket.send(JSON.stringify({ type: "turn.interrupt" }));
+          }
+        }
         if (activeSocket.bufferedAmount > 256_000) {
           releaseMicrophone();
           setError('网络发送积压，已暂停收音，请网络恢复后重新开启麦克风');
@@ -373,7 +395,7 @@ export function useConversation(
           return;
         }
         const pcm = downsampleToPcm16(
-          audioEvent.inputBuffer.getChannelData(0),
+          samples,
           context.sampleRate,
         );
         activeSocket.send(

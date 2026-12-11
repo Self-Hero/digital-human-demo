@@ -20,6 +20,7 @@ export default function App() {
   const { connect, disconnect } = avatar;
   const connectionGeneration = useRef(0);
   const connectPending = useRef(false);
+  const pendingWakeText = useRef<string | null>(null);
   const [visible, setVisible] = useState(!document.hidden);
   const [mediaReady, setMediaReady] = useState(false);
   const [startPending, setStartPending] = useState(false);
@@ -57,6 +58,7 @@ export default function App() {
   }, [disconnect, release, stopMicrophone]);
 
   const startConsultation = useCallback(async () => {
+    pendingWakeText.current = wakePhraseFor(currentPersona().name);
     if (avatar.mode !== "vidu") {
       if (conversation.ready) {
         void conversation.wakeConversation(wakePhraseFor(currentPersona().name));
@@ -76,6 +78,22 @@ export default function App() {
     conversation.wakeConversation,
   ]);
 
+  const handleWake = useCallback(async (text: string) => {
+    if (avatar.mode !== "vidu") {
+      await conversation.wakeConversation(text);
+      return;
+    }
+    pendingWakeText.current = text;
+    setStartPending(true);
+    if (avatar.connectionState !== "connected") {
+      const connected = await connectAvatar();
+      if (!connected) {
+        pendingWakeText.current = null;
+        setStartPending(false);
+      }
+    }
+  }, [avatar.connectionState, avatar.mode, connectAvatar, conversation.wakeConversation]);
+
   const endConsultation = useCallback(() => {
     conversation.endConversation();
     // Vidu bills per second, so hang up instead of keeping the live idle.
@@ -83,8 +101,8 @@ export default function App() {
   }, [avatar.mode, conversation.endConversation, disconnectAvatar]);
 
   const wake = useWakeWord(wakePhraseFor(currentPersona().name),
-    visible && access.presenceReady && access.ownsConversation && conversation.ready &&
-    !conversation.active && mediaReady && avatar.connectionState === 'connected', conversation.wakeConversation,
+    visible && access.presenceReady && access.ownsConversation && !conversation.active &&
+    (avatar.mode === 'vidu' || (conversation.ready && mediaReady && avatar.connectionState === 'connected')), handleWake,
     access.clientId, conversation.inputDeviceId);
 
   useEffect(() => {
@@ -98,9 +116,11 @@ export default function App() {
 
   useEffect(() => {
     if (!startPending) return;
-    if (avatar.connectionState === 'connected' && conversation.ready && access.ownsConversation) {
+    if (avatar.connectionState === 'connected' && conversation.ready && access.ownsConversation && pendingWakeText.current) {
+      const text = pendingWakeText.current;
+      pendingWakeText.current = null;
       setStartPending(false);
-      void conversation.wakeConversation(wakePhraseFor(currentPersona().name));
+      void conversation.wakeConversation(text);
     }
   }, [startPending, avatar.connectionState, conversation.ready, access.ownsConversation, conversation.wakeConversation]);
 
