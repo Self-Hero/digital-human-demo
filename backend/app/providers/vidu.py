@@ -770,6 +770,3 @@ class ViduAudioSink:
         # The live lifecycle belongs to the avatar HTTP API, not the conversation
         # socket: a conversation reconnect must be able to reuse the same live.
         self._session = None
-
-
-
