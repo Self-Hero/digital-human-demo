@@ -205,6 +205,17 @@ VIDU_IMAGE_PATH=assets/avatar.jpg
 待机素材放到 `frontend/public/avatar-idle.mp4` 和 `avatar-poster.jpg`；
 不放置也能启动，只是大厅没有待机视频/海报。
 
+只用图片待机（不要本地待机视频）时：
+
+```env
+VITE_AVATAR_IDLE_VIDEO=
+VITE_AVATAR_POSTER=/avatar-poster.jpg
+VITE_AVATAR_IDLE_IMAGE=
+```
+
+`VITE_AVATAR_IDLE_VIDEO` 为空时不再渲染待机视频，连接前显示 poster；
+连接后显示 Vidu 实时画面。
+
 ### 6.1 后端连通性
 
 ```powershell

@@ -44,9 +44,16 @@ export function ConsultationV2({ avatar, conversation, access, wake, startPendin
   const error = userFacingError(access.error ?? avatar.error ?? (connected ? conversation.error : null));
   const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || "avatar-poster.jpg");
   const configuredIdle = import.meta.env.VITE_AVATAR_IDLE_IMAGE;
-  const idleSource = appPath(import.meta.env.VITE_AVATAR_IDLE_VIDEO || 'avatar-idle.mp4');
+  // Empty VITE_AVATAR_IDLE_VIDEO = image-only standby (poster / idle image).
+  const configuredIdleVideo = import.meta.env.VITE_AVATAR_IDLE_VIDEO;
+  const idleSource =
+    configuredIdleVideo === undefined
+      ? appPath("avatar-idle.mp4")
+      : configuredIdleVideo
+        ? appPath(configuredIdleVideo)
+        : "";
   const showIdle = !!configuredIdle && connected && !avatar.playbackSpeaking && conversation.state !== "speaking";
-  const showIdleVideo = !hasFrame && !showIdle;
+  const showIdleVideo = !!idleSource && !hasFrame && !showIdle;
   const mediaStream = useMemo(() => {
     if (avatar.mode === "vidu") return null;
     const picture = avatar.videoStream?.getVideoTracks()[0];
@@ -148,7 +155,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, startPendin
           开启声音
         </button>
       )}
-      <video className="avatar-idle-video" ref={idleVideo} src={idleSource} autoPlay loop muted playsInline preload="auto" hidden={!showIdleVideo} onPlaying={() => setIdleHasFrame(true)} onError={() => setIdleHasFrame(false)} aria-label={`${person.name}待机视频`} />
+      {idleSource && <video className="avatar-idle-video" ref={idleVideo} src={idleSource} autoPlay loop muted playsInline preload="auto" hidden={!showIdleVideo} onPlaying={() => setIdleHasFrame(true)} onError={() => setIdleHasFrame(false)} aria-label={`${person.name}待机视频`} />}
       <img className="stage-poster" src={showIdle ? appPath(configuredIdle) : poster} hidden={!showIdle && (hasFrame || idleHasFrame)} alt="" aria-hidden="true" onError={(event) => { event.currentTarget.hidden = true; }} />
       <div className="stage-shade" />
     </div>
