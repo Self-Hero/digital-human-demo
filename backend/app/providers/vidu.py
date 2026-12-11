@@ -102,6 +102,7 @@ class ViduLive:
     rtc: ViduRtcInfo
     created_at: float
     trace_id: str = ""
+    resolution: str = ""
     ws: Any = None
     conn_id: str = field(default_factory=lambda: f"dh-{uuid.uuid4().hex[:12]}")
     seq: int = 0
@@ -121,6 +122,7 @@ class ViduLive:
             "token": self.rtc.token,
             "expiresAt": self.rtc.expires_at,
             "model": self.model,
+            "resolution": self.resolution,
             "source": self.rtc.source,
         }
 
@@ -661,10 +663,12 @@ class ViduAvatarRegistry:
         if not (rtc.app_id and rtc.channel_id and rtc.user_id and rtc.token):
             raise ViduError("Vidu 返回的托管 RTC 凭证不完整")
         model = str(live_payload.get("model") or body["model"])
+        resolution = str(live_payload.get("resolution") or body["resolution"])
         logger.info(
-            "Vidu live created: id=%s model=%s status=%s trace=%s rtc=%s",
+            "Vidu live created: id=%s model=%s resolution=%s status=%s trace=%s rtc=%s",
             live_id,
             model,
+            resolution,
             live_payload.get("status"),
             live_payload.get("trace_id"),
             rtc.provider,
@@ -676,6 +680,7 @@ class ViduAvatarRegistry:
             rtc=rtc,
             created_at=time.monotonic(),
             trace_id=str(live_payload.get("trace_id") or ""),
+            resolution=resolution,
         )
 
     def _parse_response(self, response: httpx.Response) -> dict[str, Any]:

@@ -55,6 +55,7 @@ async def run(args: argparse.Namespace) -> int:
         print(f"live ready in {elapsed} ms")
         print(f"  live_id   {session.live.live_id}")
         print(f"  model     {session.live.model}")
+        print(f"  resolution {session.live.resolution}")
         print(f"  rtc       {session.live.rtc.provider}")
         print(f"  channel   {session.live.rtc.channel_id}")
         print(f"  expires   {session.live.rtc.expires_at or '-'}")
