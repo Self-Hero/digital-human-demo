@@ -8,6 +8,7 @@ import websockets
 from websockets.exceptions import ConnectionClosed
 
 from app.core.config import Settings
+from app.providers.pcm import resample_pcm16le
 
 logger = logging.getLogger(__name__)
 
@@ -36,15 +37,22 @@ class LiveTalkingAudioSink:
     def attach(self, session_id: str) -> None:
         self._session_id = session_id
 
-    async def append(self, pcm: bytes, turn_id: str) -> None:
+    async def append(
+        self, pcm: bytes, turn_id: str, sample_rate: int = 24_000
+    ) -> None:
         if not pcm or not self._session_id or not turn_id:
             return
+        pcm = resample_pcm16le(pcm, sample_rate)
         async with self._lock:
             if self._active_turn_id != turn_id:
                 if self._active_turn_id is not None:
                     await self._finish_turn()
                 await self._begin_turn(turn_id)
             await self._send_pcm(pcm)
+
+    async def send_text(self, text: str, turn_id: str | None = None) -> None:
+        """LiveTalking renders from audio only; transcript text is not needed."""
+        return None
 
     async def flush(self) -> None:
         async with self._lock:

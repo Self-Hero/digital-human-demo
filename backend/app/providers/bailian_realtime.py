@@ -11,6 +11,7 @@ import websockets
 from fastapi import WebSocket, WebSocketDisconnect
 
 from app.core.config import Settings
+from app.providers.contracts import AvatarAudioSink
 from app.providers.livetalking import LiveTalkingAudioSink
 
 
@@ -21,9 +22,11 @@ class BailianRealtimeBridge:
         self,
         settings: Settings,
         on_activity: Callable[[bool], Awaitable[None]] | None = None,
+        audio_sink: AvatarAudioSink | None = None,
     ) -> None:
         self._settings = settings
         self._on_activity = on_activity
+        self._audio_sink = audio_sink
 
     async def _notify_activity(self, active: bool) -> None:
         if self._on_activity is not None:
@@ -42,7 +45,7 @@ class BailianRealtimeBridge:
         )
         headers = {"Authorization": f"Bearer {self._settings.bailian_api_key}"}
         send_lock = asyncio.Lock()
-        audio_sink = LiveTalkingAudioSink(self._settings)
+        audio_sink = self._audio_sink or LiveTalkingAudioSink(self._settings)
         relay_tasks = []
 
         async def send(event: dict[str, Any]) -> None:
@@ -119,7 +122,7 @@ class BailianRealtimeBridge:
             await audio_sink.close()
 
     async def _forward_browser(
-        self, browser: WebSocket, upstream: Any, send, audio_sink: LiveTalkingAudioSink
+        self, browser: WebSocket, upstream: Any, send, audio_sink: AvatarAudioSink
     ) -> None:
         async for message in self._browser_messages(browser):
             message_type = message.get("type")
@@ -156,7 +159,11 @@ class BailianRealtimeBridge:
             elif message_type == "avatar.session.attach":
                 session_id = str(message.get("sessionId", "")).strip()
                 if session_id:
-                    audio_sink.attach(session_id)
+                    try:
+                        audio_sink.attach(session_id)
+                    except Exception as exc:  # noqa: BLE001
+                        await send({"type": "error", "message": str(exc)})
+                        continue
                     await send({"type": "avatar.session.ready", "sessionId": session_id})
             elif message_type == "ping":
                 await send({"type": "pong"})
@@ -169,7 +176,7 @@ class BailianRealtimeBridge:
             yield await browser.receive_json()
 
     async def _forward_upstream(
-        self, upstream: Any, send, audio_sink: LiveTalkingAudioSink | None = None
+        self, upstream: Any, send, audio_sink: AvatarAudioSink | None = None
     ) -> None:
         speech_ended_at: float | None = None
         response_started_at: float | None = None
@@ -248,11 +255,14 @@ class BailianRealtimeBridge:
                         }
                     )
             elif event_type == "response.audio_transcript.done":
+                transcript = str(event.get("transcript", ""))
+                if audio_sink is not None:
+                    await audio_sink.send_text(transcript, current_turn_id)
                 await send(
                     {
                         "type": "assistant.done",
                         "turnId": current_turn_id,
-                        "text": str(event.get("transcript", "")),
+                        "text": transcript,
                     }
                 )
             elif event_type == "response.done":

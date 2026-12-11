@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import {
+  createViduLive,
+  deleteViduLive,
+  fetchAvatarConfig,
+} from "../api/client";
 import { appPath, appUrl } from "../appPath";
+import {
+  joinManagedRtc,
+  type ManagedRtcHandle,
+} from "../rtc/managedRtc";
 
 export type AvatarConnectionState =
   | "disconnected"
   | "connecting"
   | "connected"
   | "failed";
+
+export type AvatarMode = "unknown" | "livetalking" | "vidu";
 
 function avatarPlaybackStatus(data: string): "start" | "end" | null {
   try {
@@ -34,12 +45,16 @@ function releaseAvatarSession(sessionId: string | null): void {
   }).catch(() => undefined);
 }
 
-export function useAvatarSession() {
+export function useAvatarSession(clientId: string) {
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
   const idleTimerRef = useRef<number | null>(null);
   const disconnectTimerRef = useRef<number | null>(null);
+  const modeRef = useRef<AvatarMode>("unknown");
+  const rtcHandleRef = useRef<ManagedRtcHandle | null>(null);
+  const rtcContainerRef = useRef<HTMLElement | null>(null);
+  const rtcLiveIdRef = useRef<string | null>(null);
   const [connectionState, setConnectionState] =
     useState<AvatarConnectionState>("disconnected");
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -47,6 +62,36 @@ export function useAvatarSession() {
   const [audioStream, setAudioStream] = useState<MediaStream | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [playbackSpeaking, setPlaybackSpeaking] = useState(false);
+  const [mode, setMode] = useState<AvatarMode>("unknown");
+  const [autoConnect, setAutoConnect] = useState(false);
+  const [configured, setConfigured] = useState(true);
+
+  useEffect(() => {
+    let disposed = false;
+    fetchAvatarConfig()
+      .then((config) => {
+        if (disposed) return;
+        const next: AvatarMode = config.mode === "vidu" ? "vidu" : "livetalking";
+        modeRef.current = next;
+        setMode(next);
+        setAutoConnect(config.autoConnect);
+        setConfigured(config.configured);
+        if (!config.configured && config.missingSettings.length > 0) {
+          setError(`数字人尚未配置：${config.missingSettings.join("、")}`);
+        }
+      })
+      .catch(() => {
+        if (disposed) return;
+        // Older backends have no /avatar/config; keep the original flow.
+        modeRef.current = "livetalking";
+        setMode("livetalking");
+        setAutoConnect(true);
+        setConfigured(true);
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
 
   const stopPlaybackEvents = useCallback(() => {
     eventSourceRef.current?.close();
@@ -71,7 +116,17 @@ export function useAvatarSession() {
     const peer = peerRef.current;
     peerRef.current = null;
     peer?.close();
-    releaseAvatarSession(sessionIdRef.current);
+    if (modeRef.current !== "vidu") {
+      releaseAvatarSession(sessionIdRef.current);
+    }
+
+    const handle = rtcHandleRef.current;
+    rtcHandleRef.current = null;
+    if (handle) void handle.disconnect().catch(() => undefined);
+    const liveId = rtcLiveIdRef.current;
+    rtcLiveIdRef.current = null;
+    if (liveId) void deleteViduLive(liveId, true).catch(() => undefined);
+
     sessionIdRef.current = null;
     videoStream?.getTracks().forEach((track) => track.stop());
     audioStream?.getTracks().forEach((track) => track.stop());
@@ -81,7 +136,36 @@ export function useAvatarSession() {
     setConnectionState("disconnected");
   }, [audioStream, clearDisconnectTimer, stopPlaybackEvents, videoStream]);
 
-  const connect = useCallback(async (): Promise<boolean> => {
+  const connectVidu = useCallback(async (): Promise<boolean> => {
+    setConnectionState("connecting");
+    setError(null);
+    let liveId: string | null = null;
+    try {
+      const credentials = await createViduLive(
+        import.meta.env.VITE_AVATAR_ID ?? undefined,
+        clientId,
+      );
+      liveId = credentials.sessionId;
+      rtcLiveIdRef.current = liveId;
+      const handle = await joinManagedRtc(credentials, rtcContainerRef.current);
+      rtcHandleRef.current = handle;
+      sessionIdRef.current = liveId;
+      setSessionId(liveId);
+      setConnectionState("connected");
+      return true;
+    } catch (cause) {
+      if (liveId) void deleteViduLive(liveId, true).catch(() => undefined);
+      rtcLiveIdRef.current = null;
+      rtcHandleRef.current = null;
+      setConnectionState("failed");
+      setError(
+        cause instanceof Error ? cause.message : "连接 Vidu 数字人失败",
+      );
+      return false;
+    }
+  }, [clientId]);
+
+  const connectLiveTalking = useCallback(async (): Promise<boolean> => {
     if (peerRef.current) {
       disconnect();
     }
@@ -100,7 +184,6 @@ export function useAvatarSession() {
       });
     }
     const peer = new RTCPeerConnection({
-      sdpSemantics: "unified-plan",
       iceServers,
       iceTransportPolicy: turnUrl ? "relay" : "all",
     });
@@ -278,6 +361,28 @@ export function useAvatarSession() {
     }
   }, [clearDisconnectTimer, disconnect, stopPlaybackEvents]);
 
+  const connect = useCallback(async (): Promise<boolean> => {
+    if (modeRef.current === "vidu") {
+      if (rtcHandleRef.current) return true;
+      return connectVidu();
+    }
+    return connectLiveTalking();
+  }, [connectLiveTalking, connectVidu]);
+
+  const attachVideo = useCallback((container: HTMLElement | null) => {
+    rtcContainerRef.current = container;
+    if (container) rtcHandleRef.current?.attach(container);
+    return () => {
+      if (rtcContainerRef.current === container) rtcContainerRef.current = null;
+    };
+  }, []);
+
+  const resume = useCallback(async () => {
+    if (modeRef.current === "vidu") {
+      await rtcHandleRef.current?.play();
+    }
+  }, []);
+
   useEffect(
     () => () => {
       stopPlaybackEvents();
@@ -285,13 +390,24 @@ export function useAvatarSession() {
       const peer = peerRef.current;
       peerRef.current = null;
       peer?.close();
-      releaseAvatarSession(sessionIdRef.current);
+      if (modeRef.current !== "vidu") {
+        releaseAvatarSession(sessionIdRef.current);
+      }
       sessionIdRef.current = null;
+      const handle = rtcHandleRef.current;
+      rtcHandleRef.current = null;
+      if (handle) void handle.disconnect().catch(() => undefined);
+      const liveId = rtcLiveIdRef.current;
+      rtcLiveIdRef.current = null;
+      if (liveId) void deleteViduLive(liveId, true).catch(() => undefined);
     },
     [clearDisconnectTimer, stopPlaybackEvents],
   );
 
   return {
+    mode,
+    autoConnect,
+    configured,
     connectionState,
     sessionId,
     videoStream,
@@ -300,5 +416,7 @@ export function useAvatarSession() {
     error,
     connect,
     disconnect,
+    attachVideo,
+    resume,
   };
 }
