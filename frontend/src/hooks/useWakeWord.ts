@@ -13,7 +13,7 @@ type Recognition = {
 };
 const constructor = () => (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
 
-export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: string) => Promise<void>, clientId: string, inputDeviceId: string) {
+export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: string) => Promise<void>, clientId: string, inputDeviceId: string, preferredMode?: 'local' | 'browser') {
   const [mode, setMode] = useState<'local' | 'browser' | null>(null);
   useEffect(() => {
     let disposed = false;
@@ -24,12 +24,12 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: str
         const response = await fetch(appUrl('/api/v1/wake/config'), { signal: controller.signal });
         if (!response.ok) throw new Error('Wake configuration unavailable');
         const data = await response.json();
-        if (!disposed) setMode(data.mode === 'local' ? 'local' : 'browser');
+        if (!disposed) setMode(preferredMode ?? (data.mode === 'local' ? 'local' : 'browser'));
       } catch { if (!disposed) timer = window.setTimeout(check, 3000); }
     };
     void check();
     return () => { disposed = true; controller.abort(); window.clearTimeout(timer); };
-  }, []);
+  }, [preferredMode]);
   const local = useLocalWake(phrase, enabled && mode === 'local', clientId, inputDeviceId, onWake);
   const browser = useBrowserWake(phrase, enabled && mode === 'browser', onWake);
   return mode === 'browser' ? browser : local;
