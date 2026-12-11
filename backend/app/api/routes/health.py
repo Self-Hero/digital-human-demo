@@ -59,8 +59,28 @@ async def _livetalking_ready() -> tuple[bool, str | None]:
 
 @router.get("/ready")
 async def ready(response: Response) -> dict:
+    settings = get_settings()
     missing = _missing_realtime_settings()
-    avatar_ready, avatar_error = await _livetalking_ready()
+    if settings.normalized_avatar_provider == "vidu":
+        missing_avatar = container.vidu.missing_settings()
+        avatar_ready = not missing_avatar
+        avatar_error = (
+            "缺少配置：" + "、".join(missing_avatar) if missing_avatar else None
+        )
+        avatar_status: dict[str, object] = {
+            "provider": "vidu",
+            "ready": avatar_ready,
+            "error": avatar_error,
+            "model": settings.vidu_model,
+            "rtcProvider": settings.vidu_rtc_provider,
+        }
+    else:
+        avatar_ready, avatar_error = await _livetalking_ready()
+        avatar_status = {
+            "provider": "livetalking",
+            "ready": avatar_ready,
+            "error": avatar_error,
+        }
     ready_now = not missing and avatar_ready
     access = await container.access.snapshot()
     if not ready_now:
@@ -69,9 +89,10 @@ async def ready(response: Response) -> dict:
         "status": "ready" if ready_now else "not_ready",
         "realtimeConfigured": not missing,
         "missingSettings": missing,
+        "avatar": avatar_status,
         "livetalking": {
-            "ready": avatar_ready,
-            "error": avatar_error,
+            "ready": avatar_ready if avatar_status["provider"] == "livetalking" else None,
+            "error": avatar_error if avatar_status["provider"] == "livetalking" else None,
         },
         "activeSessions": container.sessions.active_count,
         "onlineClients": access.online_clients,

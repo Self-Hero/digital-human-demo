@@ -98,6 +98,9 @@ async def reclaim_inactive_conversation(client_id: str) -> dict[str, int | bool]
         )
 
     if result.avatar_session_id:
+        if get_settings().normalized_avatar_provider == "vidu":
+            await container.vidu.close(result.avatar_session_id)
+            return _payload(result.snapshot)
         session_id = quote(result.avatar_session_id, safe="")
         try:
             async with httpx.AsyncClient(timeout=3.0) as client:

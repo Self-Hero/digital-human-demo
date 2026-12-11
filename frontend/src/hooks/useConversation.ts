@@ -17,6 +17,7 @@ function makeId(prefix: string): string {
 }
 
 function isHiddenDoubaoConnectionError(message: string): boolean {
+  if (message.includes("Vidu") || message.includes("数字人")) return false;
   return (
     message.startsWith("豆包实时连接失败：") ||
     (message.startsWith("后端尚未配置：") && message.includes("DOUBAO_"))

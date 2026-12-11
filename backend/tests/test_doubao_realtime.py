@@ -36,9 +36,15 @@ class FakeAudioSink:
         self.appended: list[tuple[bytes, str]] = []
         self.flush_count = 0
         self.interrupt_count = 0
+        self.texts: list[tuple[str, str | None]] = []
 
-    async def append(self, pcm: bytes, turn_id: str) -> None:
+    async def append(
+        self, pcm: bytes, turn_id: str, sample_rate: int = 24_000
+    ) -> None:
         self.appended.append((pcm, turn_id))
+
+    async def send_text(self, text: str, turn_id: str | None = None) -> None:
+        self.texts.append((text, turn_id))
 
     async def flush(self) -> None:
         self.flush_count += 1
@@ -102,6 +108,7 @@ def test_legacy_headers_and_session_contract() -> None:
         "channel": 1,
         "format": "pcm_s16le",
         "sample_rate": 24_000,
+        "speech_rate": -15,
     }
     assert session["dialog"]["character_manifest"] == "沉稳可靠"
     assert session["dialog"]["extra"]["input_mod"] == "keep_alive"

@@ -110,3 +110,82 @@ export function reclaimInactiveConversation(
 ): Promise<ConversationAccessStatus> {
   return accessRequest(clientId, "POST", false, "/reclaim");
 }
+
+export interface AvatarConfig {
+  mode: "livetalking" | "vidu" | "mock";
+  provider: string;
+  autoConnect: boolean;
+  configured: boolean;
+  missingSettings: string[];
+  model?: string;
+  rtcProvider?: string;
+  resolution?: string;
+}
+
+export interface ViduLiveCredentials {
+  sessionId: string;
+  liveId: string;
+  provider: string;
+  appId: string;
+  channelId: string;
+  userId: string;
+  token: string;
+  expiresAt?: string;
+  model?: string;
+}
+
+async function errorDetail(response: Response, fallback: string): Promise<string> {
+  const payload = (await response.json().catch(() => null)) as {
+    detail?: string;
+    message?: string;
+  } | null;
+  return payload?.detail ?? payload?.message ?? fallback;
+}
+
+export async function fetchAvatarConfig(): Promise<AvatarConfig> {
+  const response = await fetch(`${apiBaseUrl}/avatar/config`, {
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) {
+    throw new Error(await errorDetail(response, `读取数字人配置失败：HTTP ${response.status}`));
+  }
+  return (await response.json()) as AvatarConfig;
+}
+
+export async function createViduLive(
+  avatarId: string | undefined,
+  clientId: string,
+): Promise<ViduLiveCredentials> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 60_000);
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}/avatar/lives`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId, ...(avatarId ? { avatarId } : {}) }),
+      signal: controller.signal,
+    });
+  } catch (cause) {
+    if (controller.signal.aborted) {
+      throw new Error("Vidu 数字人连接超时，请重试");
+    }
+    throw cause;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+  if (!response.ok) {
+    throw new Error(await errorDetail(response, `连接 Vidu 数字人失败：HTTP ${response.status}`));
+  }
+  return (await response.json()) as ViduLiveCredentials;
+}
+
+export async function deleteViduLive(
+  liveId: string,
+  keepalive = false,
+): Promise<void> {
+  await fetch(`${apiBaseUrl}/avatar/lives/${encodeURIComponent(liveId)}`, {
+    method: "DELETE",
+    keepalive,
+  });
+}
