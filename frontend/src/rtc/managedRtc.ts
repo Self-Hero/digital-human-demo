@@ -21,6 +21,8 @@ export interface ManagedRtcHandle {
   disconnect(): Promise<void>;
 }
 
+export type FirstFrameHandler = () => void;
+
 const TRTC_SDK_URL =
   import.meta.env.VITE_TRTC_SDK_URL ||
   "https://web.sdk.qcloud.com/trtc/webrtc/v5/dist/trtc.js";
@@ -81,15 +83,65 @@ function videoIn(container: HTMLElement | null): HTMLVideoElement | null {
   return container?.querySelector<HTMLVideoElement>("video") ?? null;
 }
 
+/**
+ * Fire once the managed-RTC video has an actual frame.  The lobby idle video
+ * stays visible until then, so a slow Vidu cold start never shows a black stage.
+ */
+function watchFirstFrame(
+  container: HTMLElement | null,
+  handler: FirstFrameHandler | undefined,
+): () => void {
+  if (!handler) return () => undefined;
+  let stopped = false;
+  let pollTimer = 0;
+  let cleanup: (() => void) | null = null;
+
+  const finish = () => {
+    if (stopped) return;
+    stopped = true;
+    window.clearTimeout(pollTimer);
+    cleanup?.();
+    handler();
+  };
+
+  const attach = () => {
+    if (stopped) return;
+    const video = videoIn(container);
+    if (!video) {
+      pollTimer = window.setTimeout(attach, 100);
+      return;
+    }
+    if (video.readyState >= 2) {
+      finish();
+      return;
+    }
+    const onFrame = () => finish();
+    video.addEventListener("loadeddata", onFrame, { once: true });
+    video.addEventListener("playing", onFrame, { once: true });
+    cleanup = () => {
+      video.removeEventListener("loadeddata", onFrame);
+      video.removeEventListener("playing", onFrame);
+    };
+  };
+
+  attach();
+  return () => {
+    stopped = true;
+    window.clearTimeout(pollTimer);
+    cleanup?.();
+  };
+}
+
 export async function joinManagedRtc(
   credentials: ManagedRtcCredentials,
   container: HTMLElement | null,
+  onFirstFrame?: FirstFrameHandler,
 ): Promise<ManagedRtcHandle> {
   switch (credentials.provider) {
     case "trtc":
-      return joinTrtc(credentials, container);
+      return joinTrtc(credentials, container, onFirstFrame);
     case "artc":
-      return joinArtc(credentials, container);
+      return joinArtc(credentials, container, onFirstFrame);
     default:
       throw new Error(
         `暂不支持 Vidu 托管 RTC 供应商：${credentials.provider}（可选 trtc / artc）`,
@@ -120,6 +172,7 @@ interface TrtcSdk {
 async function joinTrtc(
   credentials: ManagedRtcCredentials,
   initialContainer: HTMLElement | null,
+  onFirstFrame?: FirstFrameHandler,
 ): Promise<ManagedRtcHandle> {
   await loadScript(TRTC_SDK_URL);
   const sdk = (window as unknown as { TRTC?: TrtcSdk }).TRTC;
@@ -128,6 +181,7 @@ async function joinTrtc(
   let container = initialContainer;
   let remoteVideo: TrtcRemoteVideoEvent | null = null;
   let disposed = false;
+  let stopFirstFrame: () => void = () => undefined;
 
   const showRemoteVideo = async (): Promise<void> => {
     if (disposed || !remoteVideo || !container) return;
@@ -138,6 +192,8 @@ async function joinTrtc(
         view: container,
         option: { fillMode: "contain" },
       });
+      stopFirstFrame();
+      stopFirstFrame = watchFirstFrame(container, onFirstFrame);
     } catch {
       // A later REMOTE_VIDEO_AVAILABLE / attach will retry.
     }
@@ -187,6 +243,7 @@ async function joinTrtc(
     },
     async disconnect() {
       disposed = true;
+      stopFirstFrame();
       try {
         await client.exitRoom();
       } catch {
@@ -229,6 +286,7 @@ interface AliRtcSdk {
 async function joinArtc(
   credentials: ManagedRtcCredentials,
   initialContainer: HTMLElement | null,
+  onFirstFrame?: FirstFrameHandler,
 ): Promise<ManagedRtcHandle> {
   await loadScript(ARTC_SDK_URL);
   const sdk = (window as unknown as { AliRtcEngine?: AliRtcSdk }).AliRtcEngine;
@@ -251,6 +309,7 @@ async function joinArtc(
   let container = initialContainer;
   let remoteUserId: string | null = null;
   let disposed = false;
+  let stopFirstFrame: () => void = () => undefined;
   const video = document.createElement("video");
   video.className = "avatar-rtc-video";
   video.autoplay = true;
@@ -262,6 +321,8 @@ async function joinArtc(
       engine.setRemoteViewConfig(video, remoteUserId, 1);
       engine.setRemoteViewConfig(video, remoteUserId, 2);
       void video.play().catch(() => undefined);
+      stopFirstFrame();
+      stopFirstFrame = watchFirstFrame(container, onFirstFrame);
     } catch {
       // The remote user may not have published yet; a later event retries.
     }
@@ -329,6 +390,7 @@ async function joinArtc(
     },
     async disconnect() {
       disposed = true;
+      stopFirstFrame();
       try {
         await engine.leaveChannel();
       } catch {

@@ -65,6 +65,7 @@ export function useAvatarSession(clientId: string) {
   const [mode, setMode] = useState<AvatarMode>("unknown");
   const [autoConnect, setAutoConnect] = useState(false);
   const [configured, setConfigured] = useState(true);
+  const [videoReady, setVideoReady] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -133,12 +134,14 @@ export function useAvatarSession(clientId: string) {
     setVideoStream(null);
     setAudioStream(null);
     setSessionId(null);
+    setVideoReady(false);
     setConnectionState("disconnected");
   }, [audioStream, clearDisconnectTimer, stopPlaybackEvents, videoStream]);
 
   const connectVidu = useCallback(async (): Promise<boolean> => {
     setConnectionState("connecting");
     setError(null);
+    setVideoReady(false);
     let liveId: string | null = null;
     try {
       const credentials = await createViduLive(
@@ -147,7 +150,11 @@ export function useAvatarSession(clientId: string) {
       );
       liveId = credentials.sessionId;
       rtcLiveIdRef.current = liveId;
-      const handle = await joinManagedRtc(credentials, rtcContainerRef.current);
+      const handle = await joinManagedRtc(
+        credentials,
+        rtcContainerRef.current,
+        () => setVideoReady(true),
+      );
       rtcHandleRef.current = handle;
       sessionIdRef.current = liveId;
       setSessionId(liveId);
@@ -157,6 +164,7 @@ export function useAvatarSession(clientId: string) {
       if (liveId) void deleteViduLive(liveId, true).catch(() => undefined);
       rtcLiveIdRef.current = null;
       rtcHandleRef.current = null;
+      setVideoReady(false);
       setConnectionState("failed");
       setError(
         cause instanceof Error ? cause.message : "连接 Vidu 数字人失败",
@@ -412,6 +420,7 @@ export function useAvatarSession(clientId: string) {
     sessionId,
     videoStream,
     audioStream,
+    videoReady,
     playbackSpeaking,
     error,
     connect,

@@ -74,7 +74,9 @@ export function ConsultationV2({ avatar, conversation, access, wake, startPendin
   useEffect(() => { document.title = `${person.name}${person.title} · 实时咨询`; }, [person.name, person.title]);
   useEffect(() => {
     if (avatar.mode === "vidu") {
-      setHasFrame(connected);
+      // Keep the local idle video/poster until the RTC track has a real frame,
+      // so Vidu's 5-15s cold start does not show a black stage.
+      setHasFrame(connected && avatar.videoReady);
       onMediaReady(connected);
       return;
     }
@@ -103,7 +105,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, startPendin
       element.removeEventListener('playing', ready);
       onMediaReady(false);
     };
-  }, [avatar.mode, connected, mediaStream, onMediaReady]);
+  }, [avatar.mode, avatar.videoReady, connected, mediaStream, onMediaReady]);
   useEffect(() => {
     if (!conversing) { autoMicAttempted.current = false; setSeconds(0); return; }
     const start = Date.now();
