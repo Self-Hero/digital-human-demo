@@ -102,6 +102,7 @@ def test_legacy_headers_and_session_contract() -> None:
         "channel": 1,
         "format": "pcm_s16le",
         "sample_rate": 24_000,
+        "speech_rate": -15,
     }
     assert session["dialog"]["character_manifest"] == "沉稳可靠"
     assert session["dialog"]["extra"]["input_mod"] == "keep_alive"
