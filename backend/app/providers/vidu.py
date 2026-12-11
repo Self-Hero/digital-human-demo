@@ -541,13 +541,16 @@ class ViduAvatarRegistry:
         if not self._settings.vidu_api_key.strip():
             missing.append("VIDU_API_KEY")
         image_uri, avatar_id = self._settings.vidu_avatar_source()
-        if (
-            not image_uri
-            and not avatar_id
-            and not self._settings.vidu_image_path.strip()
-            and not self._settings.vidu_avatar_map.strip()
-        ):
-            missing.append("VIDU_IMAGE_URI/VIDU_AVATAR_ID/VIDU_IMAGE_PATH")
+        image_path = self._settings.vidu_image_path.strip()
+        if not image_uri and not avatar_id and not image_path:
+            if not self._settings.vidu_avatar_map.strip():
+                missing.append("VIDU_IMAGE_URI/VIDU_AVATAR_ID/VIDU_IMAGE_PATH")
+        elif not image_uri and not avatar_id and image_path:
+            path = Path(image_path).expanduser()
+            if not path.is_absolute():
+                path = Path.cwd() / path
+            if not path.is_file():
+                missing.append(f"VIDU_IMAGE_PATH(文件不存在：{path.name})")
         return missing
 
     async def create(self, avatar_id: str | None = None) -> ViduAvatarSession:

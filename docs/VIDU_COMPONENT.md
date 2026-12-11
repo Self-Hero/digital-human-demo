@@ -175,7 +175,35 @@ await sink.flush()
 - `interrupt()` 发送 type=7 并清空未发送音频；
 - `close()` 只解绑，不结束 Vidu 会话；会话生命周期归 `/avatar/lives` 管。
 
-## 6. 验证
+## 6. 本地运行与验证
+
+### 6.0 本地双进程
+
+```powershell
+# 终端 1
+cd backend
+uv sync
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8001
+
+# 终端 2
+cd frontend
+npm install
+npm run dev
+```
+
+打开 <http://localhost:5173>。Vite 会把 `/api` 代理到 `127.0.0.1:8001`。
+Vidu 模式不需要 GPU、不需要启动 LiveTalking。
+
+本地图片放到 `backend/assets/avatar.jpg`，`backend/.env` 设置：
+
+```env
+AVATAR_PROVIDER=vidu
+VIDU_API_KEY=vda_xxx
+VIDU_IMAGE_PATH=assets/avatar.jpg
+```
+
+待机素材放到 `frontend/public/avatar-idle.mp4` 和 `avatar-poster.jpg`；
+不放置也能启动，只是大厅没有待机视频/海报。
 
 ### 6.1 后端连通性
 
