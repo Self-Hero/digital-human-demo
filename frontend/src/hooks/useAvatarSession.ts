@@ -67,6 +67,10 @@ export function useAvatarSession(clientId: string) {
   const [configured, setConfigured] = useState(true);
   const [videoReady, setVideoReady] = useState(false);
 
+  const getOutputElement = useCallback((): HTMLMediaElement | null => {
+    return rtcHandleRef.current?.getMediaElement() ?? null;
+  }, []);
+
   useEffect(() => {
     let disposed = false;
     fetchAvatarConfig()
@@ -426,6 +430,7 @@ export function useAvatarSession(clientId: string) {
     connect,
     disconnect,
     attachVideo,
+    getOutputElement,
     resume,
   };
 }

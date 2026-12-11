@@ -161,7 +161,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, startPendin
         <span className="call-identity"><span id="callPersonName">{person.name}</span><span id="callPersonTitle">{person.title}</span></span>
         <span id="callTime" aria-label="通话时长">{String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}</span>
       </div>
-      <AudioDevices audio={video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
+      <AudioDevices audio={avatar.mode === "vidu" ? avatar.getOutputElement : video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
     </header>
     {conversing && <>
       <section className="conversation" aria-label="实时对话" data-speaker={latest?.role ?? "none"} data-activity={conversation.state}>

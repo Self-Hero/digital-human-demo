@@ -17,6 +17,7 @@ export interface ManagedRtcCredentials {
 
 export interface ManagedRtcHandle {
   attach(container: HTMLElement | null): void;
+  getMediaElement(): HTMLMediaElement | null;
   play(): Promise<void>;
   disconnect(): Promise<void>;
 }
@@ -235,6 +236,9 @@ async function joinTrtc(
       container = next;
       void showRemoteVideo();
     },
+    getMediaElement() {
+      return videoIn(container);
+    },
     async play() {
       const video = videoIn(container);
       if (!video) return;
@@ -383,6 +387,9 @@ async function joinArtc(
       container = next;
       mount();
       bind();
+    },
+    getMediaElement() {
+      return video;
     },
     async play() {
       video.muted = false;
