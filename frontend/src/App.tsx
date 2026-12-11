@@ -101,9 +101,10 @@ export default function App() {
   }, [avatar.mode, conversation.endConversation, disconnectAvatar]);
 
   const wake = useWakeWord(wakePhraseFor(currentPersona().name),
-    visible && access.presenceReady && access.ownsConversation && !conversation.active &&
+    visible && access.presenceReady && !conversation.active &&
     (avatar.mode === 'vidu' || (conversation.ready && mediaReady && avatar.connectionState === 'connected')), handleWake,
-    access.clientId, conversation.inputDeviceId);
+    access.clientId, conversation.inputDeviceId,
+    avatar.mode === 'vidu' ? 'browser' : undefined);
 
   useEffect(() => {
     if (!avatar.autoConnect || !visible || !access.presenceReady ||
