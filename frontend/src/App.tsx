@@ -23,7 +23,7 @@ export default function App() {
   const connectPending = useRef(false);
   const [visible, setVisible] = useState(!document.hidden);
   const [mediaReady, setMediaReady] = useState(false);
-  const [avatarMode, setAvatarMode] = useState<'local' | 'vidu'>('local');
+  const [avatarMode, setAvatarMode] = useState<'local' | 'vidu' | null>(null);
   const pendingWake = useRef<string | null>(null);
   const { stopMicrophone } = conversation;
 
@@ -93,13 +93,13 @@ export default function App() {
 
   const wakeEnabled = avatarMode === 'vidu'
     ? visible && access.presenceReady && !conversation.active && !(access.conversationActive && !access.ownsConversation)
-    : visible && access.presenceReady && access.ownsConversation && conversation.ready &&
+    : avatarMode === 'local' && visible && access.presenceReady && access.ownsConversation && conversation.ready &&
       !conversation.active && mediaReady && avatar.connectionState === 'connected';
   const wake = useWakeWord(wakePhraseFor(currentPersona().name), wakeEnabled, beginConversation,
     access.clientId, conversation.inputDeviceId, avatarMode === 'vidu' ? 'browser' : undefined);
 
   useEffect(() => {
-    if (avatarMode === 'vidu' || !visible || !access.presenceReady ||
+    if (!avatarMode || avatarMode === 'vidu' || !visible || !access.presenceReady ||
         (access.conversationActive && !access.ownsConversation) ||
         !['disconnected', 'failed'].includes(avatar.connectionState)) return;
     const timer = window.setInterval(() => { void connectAvatar(); }, 3000);
@@ -151,6 +151,6 @@ export default function App() {
   return (
     <ConsultationV2 avatar={avatar} conversation={conversation} access={access}
       wake={wake} onDisconnect={endConversation} onMediaReady={setMediaReady}
-      onStartConversation={beginConversation} avatarMode={avatarMode} />
+      onStartConversation={beginConversation} avatarMode={avatarMode ?? 'local'} />
   );
 }
