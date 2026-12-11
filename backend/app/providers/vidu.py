@@ -16,11 +16,14 @@ API key, so ``client_secret`` never leaves the server.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
+import mimetypes
 import time
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -62,6 +65,22 @@ class ViduError(RuntimeError):
         self.status = status
         self.reason = reason
         self.trace_id = trace_id
+
+
+def image_file_data_uri(path_value: str) -> str:
+    """Turn a local image into the base64 MIME URI accepted by Vidu."""
+    path = Path(path_value).expanduser()
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    if not path.is_file():
+        raise ViduError(f"Vidu 形象图不存在：{path}")
+    data = path.read_bytes()
+    if len(data) > 20 * 1024 * 1024:
+        raise ViduError("Vidu 形象图超过 20MB，请压缩后重试")
+    mime = mimetypes.guess_type(path.name)[0] or "image/jpeg"
+    if mime not in {"image/png", "image/jpeg", "image/webp"}:
+        raise ViduError("Vidu 形象图只支持 PNG / JPG / JPEG / WEBP")
+    return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
 
 
 @dataclass(slots=True)
@@ -522,8 +541,13 @@ class ViduAvatarRegistry:
         if not self._settings.vidu_api_key.strip():
             missing.append("VIDU_API_KEY")
         image_uri, avatar_id = self._settings.vidu_avatar_source()
-        if not image_uri and not avatar_id and not self._settings.vidu_avatar_map.strip():
-            missing.append("VIDU_IMAGE_URI/VIDU_AVATAR_ID")
+        if (
+            not image_uri
+            and not avatar_id
+            and not self._settings.vidu_image_path.strip()
+            and not self._settings.vidu_avatar_map.strip()
+        ):
+            missing.append("VIDU_IMAGE_URI/VIDU_AVATAR_ID/VIDU_IMAGE_PATH")
         return missing
 
     async def create(self, avatar_id: str | None = None) -> ViduAvatarSession:
@@ -573,8 +597,13 @@ class ViduAvatarRegistry:
 
     async def _create_remote(self, avatar_id: str | None) -> ViduLive:
         image_uri, asset_id = self._settings.vidu_avatar_source(avatar_id)
+        if not image_uri and not asset_id and self._settings.vidu_image_path.strip():
+            image_uri = image_file_data_uri(self._settings.vidu_image_path)
         if not image_uri and not asset_id:
-            raise ViduError("未配置 Vidu 形象：请填写 VIDU_IMAGE_URI 或 VIDU_AVATAR_ID")
+            raise ViduError(
+                "未配置 Vidu 形象：请填写 VIDU_IMAGE_URI、VIDU_AVATAR_ID "
+                "或 VIDU_IMAGE_PATH"
+            )
         provider = self._settings.vidu_rtc_provider.strip().lower() or "artc"
         if provider not in SUPPORTED_RTC_PROVIDERS:
             raise ViduError(f"不支持的 Vidu RTC 供应商：{provider}")

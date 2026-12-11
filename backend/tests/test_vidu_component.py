@@ -16,6 +16,7 @@ from app.providers.vidu import (
     ViduError,
     ViduLive,
     ViduRtcInfo,
+    image_file_data_uri,
 )
 from app.services.conversation_access import AccessSnapshot
 
@@ -66,6 +67,23 @@ def make_live() -> ViduLive:
         ),
         created_at=0.0,
     )
+
+
+def test_local_image_becomes_data_uri() -> None:
+    from pathlib import Path
+
+    image = Path("pytest-avatar-test.png")
+    image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 32)
+    try:
+        uri = image_file_data_uri(str(image))
+        assert uri.startswith("data:image/png;base64,")
+    finally:
+        image.unlink(missing_ok=True)
+
+
+def test_missing_local_image_reports_clear_error() -> None:
+    with pytest.raises(ViduError, match="不存在"):
+        image_file_data_uri("pytest-missing-avatar.png")
 
 
 def test_resample_16k_to_24k_preserves_duration() -> None:

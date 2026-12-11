@@ -54,9 +54,11 @@ VIDU_API_BASE=https://api.vidu.cn
 VIDU_MODEL=vidu-s3
 VIDU_RESOLUTION=720p
 
-# 二选一：公网可访问的单人图，或已处理完成的 Vidu 形象资产 ID
+# 三选一：公网图 / 本地图片 / 已处理完成的 Vidu 形象资产 ID
 VIDU_IMAGE_URI=https://example.com/avatar.jpg
 VIDU_AVATAR_ID=
+# 本地开发最方便：后端会把图片读成 base64 data URI 再发给 Vidu
+# VIDU_IMAGE_PATH=assets/avatar.jpg
 
 # 可选的人设提示词，用于指导表情和动作
 VIDU_PERSONA=你是一名专业、自然的中文数字人讲解员。
@@ -74,8 +76,8 @@ VIDU_WS_PROXY=direct
 ```
 
 > Vidu 组件版需要**一张单人正脸图**（或控制台里已处理完成的形象资产），不能直接
-> 使用 LiveTalking 的待机视频。把本地人物的正脸截图上传到 Vidu 控制台，或填一个
-> 公网可访问的图片 URL。
+> 使用 LiveTalking 的待机视频。本地调试可以直接用 `VIDU_IMAGE_PATH` 指向图片文件，
+> 后端会转成 base64 data URI；也可以填公网 URL 或 Vidu 控制台里的形象 ID。
 
 多人物部署可以按前端 `VITE_AVATAR_ID` 映射不同形象：
 

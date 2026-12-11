@@ -23,6 +23,8 @@ output/
 .review/
 assets/source/
 assets/avatar/
+backend/assets/
+frontend/public/
 frontend/public/avatar-idle.*
 *.log
 

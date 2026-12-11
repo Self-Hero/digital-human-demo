@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     vidu_resolution: str = "720p"
     vidu_image_uri: str = ""
     vidu_avatar_id: str = ""
+    vidu_image_path: str = ""
     vidu_avatar_map: str = ""
     vidu_persona: str = ""
     vidu_rtc_provider: str = "artc"
@@ -93,6 +94,7 @@ class Settings(BaseSettings):
             and (
                 self.vidu_image_uri.strip()
                 or self.vidu_avatar_id.strip()
+                or self.vidu_image_path.strip()
                 or self.vidu_avatar_map.strip()
             )
         )
