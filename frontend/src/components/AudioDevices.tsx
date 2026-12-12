@@ -4,7 +4,7 @@ import type { RefObject } from 'react';
 type OutputElement = HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> };
 
 export function AudioDevices({ audio, inputId, selectInput, microphoneActive }: {
-  audio: RefObject<HTMLMediaElement>;
+  audio: RefObject<HTMLMediaElement> | (() => HTMLMediaElement | null);
   inputId: string;
   selectInput: (id: string) => void;
   microphoneActive: boolean;
@@ -47,9 +47,17 @@ export function AudioDevices({ audio, inputId, selectInput, microphoneActive }: 
 
   useEffect(() => {
     let cancelled = false;
-    const element = audio.current as OutputElement | null;
-    if (!element?.setSinkId) return;
-    outputQueue.current = outputQueue.current.then(async () => {
+    let attempts = 0;
+    let retry: number | null = null;
+    const applyOutput = () => {
+      const element = (typeof audio === 'function' ? audio() : audio.current) as OutputElement | null;
+      if (!element?.setSinkId) {
+        attempts += 1;
+        if (attempts >= 40 && retry !== null) window.clearInterval(retry);
+        return;
+      }
+      if (retry !== null) window.clearInterval(retry);
+      outputQueue.current = outputQueue.current.then(async () => {
       if (cancelled) return;
       try { await element.setSinkId!(outputId); }
       catch {
@@ -60,8 +68,11 @@ export function AudioDevices({ audio, inputId, selectInput, microphoneActive }: 
           try { localStorage.removeItem('audio-output-device'); } catch { /* Optional persistence. */ }
         }
       }
-    });
-    return () => { cancelled = true; };
+      });
+    };
+    applyOutput();
+    if (retry === null) retry = window.setInterval(applyOutput, 250);
+    return () => { cancelled = true; if (retry !== null) window.clearInterval(retry); };
   }, [audio, outputId]);
 
   const authorize = async () => {

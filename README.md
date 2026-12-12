@@ -8,6 +8,8 @@
 - `backend/`：FastAPI、WebSocket、会话状态和中断控制。
 - `backend/app/providers/`：端到端实时语音与 Avatar 的可替换接口；原 ASR、LLM、TTS 接口作为备用。
 - 本地测试可使用 Mock Provider；服务器部署使用豆包 Realtime 和 MuseTalk。
+- 数字人画面也可切换为 **Vidu S3 Avatar 组件版**（云端渲染 + 平台托管 RTC），
+  保留现有 ASR / LLM / TTS / 前端；见 `docs/VIDU_COMPONENT.md`。
 - `docs/IMPLEMENTATION_PLAN.md`：按阶段接入真实云 API 和 MuseTalk 的实施计划。
 - `docs/PUBLIC_SERVER_DEPLOYMENT.md`：新公网 GPU 服务器的地址、端口和 TURN/HTTPS 部署边界。
 - `docs/ONE_CLICK_DEPLOYMENT.md`：Ubuntu GPU 服务器一键安装、验证和人物素材接入；
@@ -84,6 +86,25 @@ DOUBAO_REALTIME_VOICE=你的预置或复刻音色_ID
 `wss://openspeech.bytedance.com/api/v3/realtime/dialogue`，浏览器向后端发送
 16 kHz PCM，豆包返回 24 kHz `pcm_s16le`。将 `REALTIME_PROVIDER` 改为
 `bailian` 可回退到原百炼适配器。
+
+### 数字人画面：本地 LiveTalking 或 Vidu 组件版
+
+`AVATAR_PROVIDER` 决定画面来源，前端通过 `/api/v1/avatar/config` 自动选择：
+
+```env
+# 本地 GPU：LiveTalking + MuseTalk（原有流程）
+AVATAR_PROVIDER=livetalking
+LIVETALKING_BASE_URL=http://127.0.0.1:8010
+
+# 第三方：Vidu S3 Avatar 组件版（云端渲染，无需 GPU）
+AVATAR_PROVIDER=vidu
+VIDU_API_KEY=vda_xxx
+VIDU_IMAGE_URI=https://example.com/avatar.jpg
+VIDU_RTC_PROVIDER=artc   # 或 trtc
+```
+
+Vidu 模式按需建连、结束即挂断，避免空闲计费；键、形象、RTC 和排错说明见
+[`docs/VIDU_COMPONENT.md`](docs/VIDU_COMPONENT.md)。
 
 ## 1. 目标与范围
 

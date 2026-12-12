@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.access import router as access_router
+from app.api.routes.avatar import router as avatar_router
 from app.api.routes.health import router as health_router
 from app.api.routes.sessions import router as sessions_router
 from app.api.routes.wake import router as wake_router
@@ -23,13 +24,24 @@ async def lifespan(_: FastAPI):
             except Exception:
                 logging.getLogger(__name__).exception("Unconnected session cleanup failed")
 
+    async def reap_vidu_lives():
+        while True:
+            await asyncio.sleep(30)
+            try:
+                await container.vidu.reap_expired()
+            except Exception:
+                logging.getLogger(__name__).exception("Vidu live cleanup failed")
+
     reaper = asyncio.create_task(reap_unconnected())
+    vidu_reaper = asyncio.create_task(reap_vidu_lives())
     try:
         yield
     finally:
-        reaper.cancel()
-        await asyncio.gather(reaper, return_exceptions=True)
+        for task in (reaper, vidu_reaper):
+            task.cancel()
+        await asyncio.gather(reaper, vidu_reaper, return_exceptions=True)
         await container.sessions.close_all()
+        await container.vidu.close_all()
 
 
 settings = get_settings()
@@ -43,6 +55,7 @@ app.add_middleware(
 )
 app.include_router(health_router, prefix="/api/v1")
 app.include_router(access_router, prefix="/api/v1")
+app.include_router(avatar_router, prefix="/api/v1")
 app.include_router(sessions_router, prefix="/api/v1")
 app.include_router(wake_router, prefix="/api/v1")
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, PhoneOff } from "lucide-react";
-import { shortWakePhraseFor, wakePhraseFor } from '../wakeText';
+import { shortWakePhraseFor } from '../wakeText';
 import type { useWakeWord } from '../hooks/useWakeWord';
 import { appPath } from "../appPath";
 import { currentPersona } from "../personas";
@@ -19,17 +19,20 @@ interface Props {
   conversation: ReturnType<typeof useConversation>;
   access: ReturnType<typeof useConversationAccess>;
   wake: ReturnType<typeof useWakeWord>;
+  startPending: boolean;
+  onStart: () => void;
   onDisconnect: () => void;
   onMediaReady: (ready: boolean) => void;
 }
 
-export function ConsultationV2({ avatar, conversation, access, wake, onDisconnect, onMediaReady }: Props) {
+export function ConsultationV2({ avatar, conversation, access, wake, startPending, onStart, onDisconnect, onMediaReady }: Props) {
   const person = currentPersona();
   const connected = avatar.connectionState === "connected";
   const conversing = connected && conversation.active;
   const busy = access.conversationActive && !access.ownsConversation;
   const pending = access.requestPending || avatar.connectionState === "connecting";
   const video = useRef<HTMLVideoElement>(null);
+  const rtcView = useRef<HTMLDivElement>(null);
   const idleVideo = useRef<HTMLVideoElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const autoMicAttempted = useRef(false);
@@ -41,14 +44,28 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
   const error = userFacingError(access.error ?? avatar.error ?? (connected ? conversation.error : null));
   const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || "avatar-poster.jpg");
   const configuredIdle = import.meta.env.VITE_AVATAR_IDLE_IMAGE;
-  const idleSource = appPath(import.meta.env.VITE_AVATAR_IDLE_VIDEO || 'avatar-idle.mp4');
-  const showIdle = !!configuredIdle && connected && !avatar.playbackSpeaking && conversation.state !== "speaking";
-  const showIdleVideo = !hasFrame && !showIdle;
+  const configuredIdleVideo = import.meta.env.VITE_AVATAR_IDLE_VIDEO;
+  const isVidu = avatar.mode === "vidu";
+  const isLiveTalking = avatar.mode === "livetalking";
+  const idleSource =
+    isLiveTalking && configuredIdleVideo === undefined
+      ? appPath("avatar-idle.mp4")
+      : isLiveTalking && configuredIdleVideo
+        ? appPath(configuredIdleVideo)
+        : "";
+  const showIdleImage = !!configuredIdle && isVidu && !hasFrame;
+  const showIdleVideo = !!idleSource && isLiveTalking && !hasFrame;
   const mediaStream = useMemo(() => {
+    if (avatar.mode === "vidu") return null;
     const picture = avatar.videoStream?.getVideoTracks()[0];
     const sound = avatar.audioStream?.getAudioTracks()[0];
     return picture && sound ? new MediaStream([picture, sound]) : null;
-  }, [avatar.videoStream, avatar.audioStream]);
+  }, [avatar.mode, avatar.videoStream, avatar.audioStream]);
+
+  useEffect(() => {
+    if (avatar.mode !== "vidu") return;
+    return avatar.attachVideo(rtcView.current);
+  }, [avatar.attachVideo, avatar.mode]);
 
   useEffect(() => {
     const element = idleVideo.current;
@@ -64,6 +81,13 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
 
   useEffect(() => { document.title = `${person.name}${person.title} · 实时咨询`; }, [person.name, person.title]);
   useEffect(() => {
+    if (avatar.mode === "vidu") {
+      // Keep the local idle video/poster until the RTC track has a real frame,
+      // so Vidu's 5-15s cold start does not show a black stage.
+      setHasFrame(connected && avatar.videoReady);
+      onMediaReady(connected && avatar.videoReady);
+      return;
+    }
     const element = video.current;
     if (!element) return;
     element.srcObject = mediaStream;
@@ -89,7 +113,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
       element.removeEventListener('playing', ready);
       onMediaReady(false);
     };
-  }, [mediaStream, onMediaReady]);
+  }, [avatar.mode, avatar.videoReady, connected, mediaStream, onMediaReady]);
   useEffect(() => {
     if (!conversing) { autoMicAttempted.current = false; setSeconds(0); return; }
     const start = Date.now();
@@ -116,14 +140,19 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
 
   const resumePlayback = () => {
     if (showIdleVideo) void idleVideo.current?.play().catch(() => undefined);
+    if (isVidu) {
+      void avatar.resume().then(() => setBlocked(false)).catch(() => setBlocked(true));
+      return;
+    }
     void video.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
   };
 
   return <main className={`app realtime-app${conversing ? " consulting" : ""}`} data-media-connected={connected} data-state={conversing ? conversation.state : pending ? "connecting" : "idle"}>
     <div className="stage" onClick={resumePlayback}>
-      <video className="avatar-live-video" ref={video} autoPlay playsInline aria-label={`${person.name}实时数字人`} />
-      <video className="avatar-idle-video" ref={idleVideo} src={idleSource} autoPlay loop muted playsInline preload="auto" hidden={!showIdleVideo} onPlaying={() => setIdleHasFrame(true)} onError={() => setIdleHasFrame(false)} aria-label={`${person.name}待机视频`} />
-      <img className="stage-poster" src={showIdle ? appPath(configuredIdle) : poster} hidden={!showIdle && (hasFrame || idleHasFrame)} alt="" aria-hidden="true" onError={(event) => { event.currentTarget.hidden = true; }} />
+      <video className={`avatar-live-video${avatar.mode === "vidu" ? " is-rtc" : ""}`} ref={video} autoPlay playsInline aria-label={`${person.name}实时数字人`} />
+      {avatar.mode === "vidu" && <div className="avatar-rtc-view" ref={rtcView} aria-label={`${person.name}实时数字人`} />}
+      {idleSource && <video className="avatar-idle-video" ref={idleVideo} src={idleSource} autoPlay loop muted playsInline preload="auto" hidden={!showIdleVideo} onPlaying={() => setIdleHasFrame(true)} onError={() => setIdleHasFrame(false)} aria-label={`${person.name}待机视频`} />}
+      <img className="stage-poster" src={showIdleImage ? appPath(configuredIdle) : poster} hidden={!showIdleImage && (hasFrame || idleHasFrame)} alt="" aria-hidden="true" onError={(event) => { event.currentTarget.hidden = true; }} />
       <div className="stage-shade" />
     </div>
     <header className="header">
@@ -133,7 +162,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
         <span className="call-identity"><span id="callPersonName">{person.name}</span><span id="callPersonTitle">{person.title}</span></span>
         <span id="callTime" aria-label="通话时长">{String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}</span>
       </div>
-      <AudioDevices audio={video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
+      <AudioDevices audio={avatar.mode === "vidu" ? avatar.getOutputElement : video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
     </header>
     {conversing && <>
       <section className="conversation" aria-label="实时对话" data-speaker={latest?.role ?? "none"} data-activity={conversation.state}>
@@ -154,7 +183,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
         <div className="intro-affiliations">{person.affiliations.map(item => <p key={item.organization}><strong>{item.organization}</strong><span>{item.position}</span></p>)}</div>
       </div>
       {busy && <button className="reclaim-button" disabled={access.reclaimPending} onClick={() => void access.reclaimInactive()}>{access.reclaimPending ? "正在检查" : "尝试释放闲置会话"}</button>}
-      <button className="start-consultation" disabled={busy || !connected || !conversation.ready || !access.ownsConversation} onClick={() => { resumePlayback(); void conversation.wakeConversation(wakePhraseFor(person.name)); }}><span className="enter-icon"><Mic aria-hidden="true" /></span><span id="enterLabel">开始实时咨询</span><Wave className="enter-wave" /></button>
+      <button className="start-consultation" disabled={busy || !access.presenceReady || pending || startPending || (avatar.mode !== "vidu" && (!connected || !conversation.ready))} onClick={() => { resumePlayback(); onStart(); }}><span className="enter-icon"><Mic aria-hidden="true" /></span><span id="enterLabel">{startPending || pending ? "正在连接…" : "开始实时咨询"}</span><Wave className="enter-wave" /></button>
     </div></section>}
     {(blocked || (conversing && conversation.needsAudioActivation)) && connected && <p className="toast" role="status">浏览器阻止了自动播放或收音，请通过展厅启动器重新打开页面</p>}
     {error && <div className="toast" role="alert">{error}</div>}

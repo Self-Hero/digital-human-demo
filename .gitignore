@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+pytest-cache-files-*/
 .venv/
 .uv-cache/
 
@@ -22,6 +23,8 @@ output/
 .review/
 assets/source/
 assets/avatar/
+backend/assets/
+frontend/public/
 frontend/public/avatar-idle.*
 *.log
 

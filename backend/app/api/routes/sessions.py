@@ -26,10 +26,11 @@ def create_realtime_bridge(
     on_activity: Callable[[bool], Awaitable[None]] | None = None,
 ) -> BailianRealtimeBridge | DoubaoRealtimeBridge:
     provider = settings.realtime_provider.strip().lower()
+    sink = container.create_avatar_sink()
     if provider == "doubao":
-        return DoubaoRealtimeBridge(settings, on_activity)
+        return DoubaoRealtimeBridge(settings, on_activity, sink)
     if provider == "bailian":
-        return BailianRealtimeBridge(settings, on_activity)
+        return BailianRealtimeBridge(settings, on_activity, sink)
     raise ValueError(f"Unsupported realtime provider: {settings.realtime_provider}")
 
 

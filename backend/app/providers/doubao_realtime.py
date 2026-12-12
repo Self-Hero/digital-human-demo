@@ -12,6 +12,7 @@ import websockets
 from fastapi import WebSocket, WebSocketDisconnect
 
 from app.core.config import Settings
+from app.providers.contracts import AvatarAudioSink
 from app.providers.doubao_legacy_protocol import (
     SERVER_ACK,
     ServerMessage,
@@ -31,9 +32,11 @@ class DoubaoRealtimeBridge:
         self,
         settings: Settings,
         on_activity: Callable[[bool], Awaitable[None]] | None = None,
+        audio_sink: AvatarAudioSink | None = None,
     ) -> None:
         self._settings = settings
         self._on_activity = on_activity
+        self._audio_sink = audio_sink
         self._session_id = str(uuid4())
         self._upstream_send_lock = asyncio.Lock()
         self._suppress_audio = False
@@ -82,6 +85,7 @@ class DoubaoRealtimeBridge:
                     "channel": 1,
                     "format": "pcm_s16le",
                     "sample_rate": 24_000,
+                    "speech_rate": self._settings.speech_rate,
                 },
             },
             "dialog": dialog,
@@ -135,7 +139,7 @@ class DoubaoRealtimeBridge:
             return
 
         browser_send_lock = asyncio.Lock()
-        audio_sink = LiveTalkingAudioSink(self._settings)
+        audio_sink = self._audio_sink or LiveTalkingAudioSink(self._settings)
         relay_tasks = []
 
         async def send(event: dict[str, Any]) -> None:
@@ -206,7 +210,7 @@ class DoubaoRealtimeBridge:
         browser: WebSocket,
         upstream: Any,
         send,
-        audio_sink: LiveTalkingAudioSink,
+        audio_sink: AvatarAudioSink,
     ) -> None:
         async for message in self._browser_messages(browser):
             message_type = message.get("type")
@@ -248,7 +252,11 @@ class DoubaoRealtimeBridge:
             elif message_type == "avatar.session.attach":
                 session_id = str(message.get("sessionId", "")).strip()
                 if session_id:
-                    audio_sink.attach(session_id)
+                    try:
+                        audio_sink.attach(session_id)
+                    except Exception as exc:  # noqa: BLE001
+                        await send({"type": "error", "message": str(exc)})
+                        continue
                     await send({"type": "avatar.session.ready", "sessionId": session_id})
             elif message_type == "ping":
                 await send({"type": "pong"})
@@ -264,7 +272,7 @@ class DoubaoRealtimeBridge:
         self,
         upstream: Any,
         send,
-        audio_sink: LiveTalkingAudioSink,
+        audio_sink: AvatarAudioSink,
     ) -> None:
         async for raw_message in upstream:
             message = parse_response(raw_message)
@@ -341,6 +349,7 @@ class DoubaoRealtimeBridge:
                     )
                 if event == 350:
                     self._tts_text += text
+                    await audio_sink.send_text(text, self._current_turn_id)
                 elif isinstance(text, str):
                     self._assistant_text += text
                     await send(

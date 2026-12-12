@@ -9,8 +9,8 @@ import { currentPersona } from './personas';
 import { wakePhraseFor } from './wakeText';
 
 export default function App() {
-  const avatar = useAvatarSession();
   const access = useConversationAccess();
+  const avatar = useAvatarSession(access.clientId);
   const conversation = useConversation(
     avatar.sessionId,
     avatar.connectionState === "connected",
@@ -20,21 +20,33 @@ export default function App() {
   const { connect, disconnect } = avatar;
   const connectionGeneration = useRef(0);
   const connectPending = useRef(false);
+  const pendingWakeText = useRef<string | null>(null);
   const [visible, setVisible] = useState(!document.hidden);
   const [mediaReady, setMediaReady] = useState(false);
+  const [startPending, setStartPending] = useState(false);
   const { stopMicrophone } = conversation;
 
+  // Vidu has no SSE "start/end" channel; its conversation state already tracks
+  // whether the avatar is speaking.
+  const playbackSpeaking =
+    avatar.mode === "vidu"
+      ? conversation.state === "speaking"
+      : avatar.playbackSpeaking;
+  const avatarView = { ...avatar, playbackSpeaking };
+
   const connectAvatar = useCallback(async () => {
-    if (connectPending.current) return;
+    if (connectPending.current) return false;
     connectPending.current = true;
     try {
       const generation = ++connectionGeneration.current;
-      if (!(await acquire())) return;
-      if (generation !== connectionGeneration.current || document.hidden) { await release(); return; }
+      if (!(await acquire())) return false;
+      if (generation !== connectionGeneration.current || document.hidden) { await release(); return false; }
       if (!(await connect()) || generation !== connectionGeneration.current || document.hidden) {
         disconnect();
         await release();
+        return false;
       }
+      return true;
     } finally { connectPending.current = false; }
   }, [acquire, connect, disconnect, release]);
 
@@ -45,26 +57,84 @@ export default function App() {
     void release();
   }, [disconnect, release, stopMicrophone]);
 
+  const startConsultation = useCallback(async () => {
+    pendingWakeText.current = wakePhraseFor(currentPersona().name);
+    if (avatar.mode !== "vidu") {
+      if (conversation.ready) {
+        void conversation.wakeConversation(wakePhraseFor(currentPersona().name));
+      }
+      return;
+    }
+    setStartPending(true);
+    if (avatar.connectionState !== "connected") {
+      const connected = await connectAvatar();
+      if (!connected) setStartPending(false);
+    }
+  }, [
+    avatar.connectionState,
+    avatar.mode,
+    connectAvatar,
+    conversation.ready,
+    conversation.wakeConversation,
+  ]);
+
+  const handleWake = useCallback(async (text: string) => {
+    if (avatar.mode !== "vidu") {
+      await conversation.wakeConversation(text);
+      return;
+    }
+    pendingWakeText.current = text;
+    setStartPending(true);
+    if (avatar.connectionState !== "connected") {
+      const connected = await connectAvatar();
+      if (!connected) {
+        pendingWakeText.current = null;
+        setStartPending(false);
+      }
+    }
+  }, [avatar.connectionState, avatar.mode, connectAvatar, conversation.wakeConversation]);
+
+  const endConsultation = useCallback(() => {
+    conversation.endConversation();
+    // Vidu bills per second, so hang up instead of keeping the live idle.
+    if (avatar.mode === "vidu") disconnectAvatar();
+  }, [avatar.mode, conversation.endConversation, disconnectAvatar]);
+
   const wake = useWakeWord(wakePhraseFor(currentPersona().name),
-    visible && access.presenceReady && access.ownsConversation && conversation.ready &&
-    !conversation.active && mediaReady && avatar.connectionState === 'connected', conversation.wakeConversation,
-    access.clientId, conversation.inputDeviceId);
+    visible && access.presenceReady && !conversation.active &&
+    (avatar.mode === 'vidu' || (conversation.ready && mediaReady && avatar.connectionState === 'connected')), handleWake,
+    access.clientId, conversation.inputDeviceId,
+    avatar.mode === 'vidu' ? 'browser' : undefined);
 
   useEffect(() => {
-    if (!visible || !access.presenceReady ||
+    if (!avatar.autoConnect || !visible || !access.presenceReady ||
         (access.conversationActive && !access.ownsConversation) ||
         !['disconnected', 'failed'].includes(avatar.connectionState)) return;
     const timer = window.setInterval(() => { void connectAvatar(); }, 3000);
     void connectAvatar();
     return () => window.clearInterval(timer);
-  }, [visible, access.presenceReady, access.conversationActive, access.ownsConversation, avatar.connectionState, connectAvatar]);
+  }, [avatar.autoConnect, visible, access.presenceReady, access.conversationActive, access.ownsConversation, avatar.connectionState, connectAvatar]);
 
   useEffect(() => {
-    const report = () => conversation.reportPlayback(avatar.playbackSpeaking);
+    if (!startPending) return;
+    if (avatar.connectionState === 'connected' && conversation.ready && access.ownsConversation && pendingWakeText.current) {
+      const text = pendingWakeText.current;
+      pendingWakeText.current = null;
+      setStartPending(false);
+      void conversation.wakeConversation(text);
+    }
+  }, [startPending, avatar.connectionState, conversation.ready, access.ownsConversation, conversation.wakeConversation]);
+
+  useEffect(() => {
+    if (startPending && avatar.connectionState === 'failed') setStartPending(false);
+  }, [startPending, avatar.connectionState]);
+
+  useEffect(() => {
+    const report = () => conversation.reportPlayback(playbackSpeaking);
     report();
     const timer = window.setInterval(report, 2000);
     return () => window.clearInterval(timer);
-  }, [avatar.playbackSpeaking, conversation.reportPlayback]);
+  }, [playbackSpeaking, conversation.reportPlayback]);
 
   useEffect(() => {
     const hide = () => { setVisible(!document.hidden); if (document.hidden) disconnectAvatar(); };
@@ -101,7 +171,15 @@ export default function App() {
   ]);
 
   return (
-    <ConsultationV2 avatar={avatar} conversation={conversation} access={access}
-      wake={wake} onDisconnect={conversation.endConversation} onMediaReady={setMediaReady} />
+    <ConsultationV2
+      avatar={avatarView}
+      conversation={conversation}
+      access={access}
+      wake={wake}
+      startPending={startPending}
+      onStart={() => { void startConsultation(); }}
+      onDisconnect={endConsultation}
+      onMediaReady={setMediaReady}
+    />
   );
 }

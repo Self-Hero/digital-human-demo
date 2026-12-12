@@ -20,7 +20,7 @@ export function currentPersona(): Persona {
   // 部署路径优先，兼容旧服务器的模型 avatar_id；不接受 URL 查询串冒充人物。
   const pathId = import.meta.env.BASE_URL.split("/").filter(Boolean)[0];
   const avatarId = import.meta.env.VITE_AVATAR_ID;
-  return personas[pathId] ?? personas[avatarId === "dameng" ? "fengyucai" : avatarId] ?? {
+  return personas[pathId] ?? personas[avatarId === "dameng" ? "fengyucai" : avatarId ?? ""] ?? {
     name: "数字人", title: "", badges: [], affiliations: [],
   };
 }
