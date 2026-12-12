@@ -83,6 +83,8 @@ button:focus-visible {
 
 .avatar-live-video,
 .avatar-idle-image,
+.avatar-idle-video,
+.stage-poster,
 .stage-shade {
   position: absolute;
   inset: 0;
@@ -91,7 +93,9 @@ button:focus-visible {
 }
 
 .avatar-live-video,
-.avatar-idle-image {
+.avatar-idle-image,
+.avatar-idle-video,
+.stage-poster {
   object-fit: cover;
   object-position: center 30%;
   background: #07111c;
@@ -107,6 +111,33 @@ button:focus-visible {
   pointer-events: none;
   user-select: none;
   transition: opacity 80ms ease-out;
+}
+
+/* Vidu mounts its remote video into this container.  Keep the local poster
+   and LiveTalking idle video on the same full-stage coordinate system so the
+   page has a visible standby frame before a paid RTC session starts. */
+.avatar-rtc-view {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  background: #07111c;
+}
+
+.avatar-rtc-view video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #07111c;
+}
+
+.avatar-idle-video,
+.stage-poster {
+  z-index: 2;
+  pointer-events: none;
+  user-select: none;
 }
 
 .avatar-idle-image.is-hidden {
@@ -524,7 +555,8 @@ button:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .avatar-idle-image {
+  .avatar-idle-image,
+  .stage-poster {
     transition: none;
   }
 
