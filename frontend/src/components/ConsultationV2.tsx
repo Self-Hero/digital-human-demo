@@ -138,7 +138,13 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
     {conversing && <>
       <section className="conversation" aria-label="实时对话" data-speaker={latest?.role ?? "none"} data-activity={conversation.state}>
         <div className="transcript-heading"><span className="transcript-speaker">{latest?.role === "user" ? "您" : person.name}</span><span className="transcript-state" role="status"><Wave />{labels[conversation.state]}</span></div>
-        <div className="messages" ref={messages} role="log" aria-live="polite">{latest ? <article className="message"><div className="bubble">{latest.text}</div></article> : <p className="transcript-placeholder">{conversation.state === "connecting" ? "正在建立语音连接，请稍候…" : "直接开口，即可开始咨询"}</p>}</div>
+        <div className="messages" ref={messages} role="log" aria-live="polite">
+          {conversation.transcript.length > 0 ? conversation.transcript.map((item) => (
+            <article className={`message ${item.role}`} key={item.id}>
+              <div className="bubble">{item.text}</div>
+            </article>
+          )) : <p className="transcript-placeholder">{conversation.state === "connecting" ? "正在建立语音连接，请稍候…" : "直接开口，即可开始咨询"}</p>}
+        </div>
       </section>
       <footer className="composer realtime-composer">
         <button className="hangup-btn" aria-label="立即结束通话" onClick={onDisconnect}><PhoneOff /><span>立即结束</span></button>
