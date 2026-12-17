@@ -11,6 +11,8 @@ import type { useConversation } from "../hooks/useConversation";
 import type { useConversationAccess } from "../hooks/useConversationAccess";
 
 const labels = { connecting: "正在连接", idle: "准备收音", listening: "正在聆听", thinking: "正在思考", speaking: "正在回答", error: "连接异常" };
+const USER_MESSAGE_HOLD_MS = 1_200;
+
 function Wave({ className = "live-wave" }: { className?: string }) {
   return <svg className={className} viewBox="0 0 28 24" aria-hidden="true"><path d="M3 11v2" /><path d="M8 7v10" /><path d="M14 3v18" /><path d="M20 6v12" /><path d="M25 10v4" /></svg>;
 }
@@ -37,7 +39,18 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
   const [hasFrame, setHasFrame] = useState(false);
   const [idleHasFrame, setIdleHasFrame] = useState(false);
   const [seconds, setSeconds] = useState(0);
+  const [readUserMessageId, setReadUserMessageId] = useState<string>();
   const latest = conversation.transcript.at(-1);
+  const latestUserMessage = useMemo(() => {
+    // The question and the first reply chunk can arrive in the same render.
+    for (let i = conversation.transcript.length - 1; i >= 0; i--) {
+      if (conversation.transcript[i].role === "user") return conversation.transcript[i];
+    }
+  }, [conversation.transcript]);
+  const latestUserMessageId = latestUserMessage?.id;
+  const displayedMessage = latestUserMessage && latestUserMessageId !== readUserMessageId
+    ? latestUserMessage
+    : latest;
   const error = userFacingError(access.error ?? avatar.error ?? (connected ? conversation.error : null));
   const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || "avatar-poster.jpg");
   const configuredIdle = import.meta.env.VITE_AVATAR_IDLE_IMAGE;
@@ -104,8 +117,15 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
     }
   }, [conversing, conversation.ready, conversation.state, conversation.startMicrophone]);
   useEffect(() => {
-    if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
-  }, [latest?.text]);
+    if (!conversing || !latestUserMessageId) return;
+    const timer = window.setTimeout(() => setReadUserMessageId(latestUserMessageId), USER_MESSAGE_HOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [conversing, latestUserMessageId]);
+  useEffect(() => {
+    if (messages.current) {
+      messages.current.scrollTop = displayedMessage?.role === "user" ? 0 : messages.current.scrollHeight;
+    }
+  }, [conversing, displayedMessage]);
   useEffect(() => {
     const resize = () => document.documentElement.style.setProperty("--app-height", `${Math.round(Math.min(window.innerHeight, window.visualViewport?.height ?? window.innerHeight))}px`);
     resize();
@@ -136,14 +156,14 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
       <AudioDevices audio={video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
     </header>
     {conversing && <>
-      <section className="conversation" aria-label="实时对话" data-speaker={latest?.role ?? "none"} data-activity={conversation.state}>
-        <div className="transcript-heading"><span className="transcript-speaker">{latest?.role === "user" ? "您" : person.name}</span><span className="transcript-state" role="status"><Wave />{labels[conversation.state]}</span></div>
+      <section className="conversation" aria-label="实时对话" data-speaker={displayedMessage?.role ?? "none"} data-activity={conversation.state}>
+        <div className="transcript-heading"><span className="transcript-speaker">{displayedMessage?.role === "user" ? "您" : person.name}</span><span className="transcript-state" role="status"><Wave />{labels[conversation.state]}</span></div>
         <div className="messages" ref={messages} role="log" aria-live="polite">
-          {conversation.transcript.length > 0 ? conversation.transcript.map((item) => (
-            <article className={`message ${item.role}`} key={item.id}>
-              <div className="bubble">{item.text}</div>
+          {displayedMessage ? (
+            <article className={`message ${displayedMessage.role}`} key={displayedMessage.id}>
+              <div className="bubble">{displayedMessage.text}</div>
             </article>
-          )) : <p className="transcript-placeholder">{conversation.state === "connecting" ? "正在建立语音连接，请稍候…" : "直接开口，即可开始咨询"}</p>}
+          ) : <p className="transcript-placeholder">{conversation.state === "connecting" ? "正在建立语音连接，请稍候…" : "直接开口，即可开始咨询"}</p>}
         </div>
       </section>
       <footer className="composer realtime-composer">
