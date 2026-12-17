@@ -144,7 +144,7 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
   return <main ref={canvas} style={{ zoom: scale }} className={`exhibition${conversing ? " consulting" : ""}`} data-media-connected={connected} data-state={conversing ? conversation.state : "idle"}>
     <img className="exhibition-ribbons" src={ribbons} alt="" aria-hidden="true" />
     <header className="exhibition-title">
-      <h1>光谷人才，<br />与您面对面。</h1>
+      <h1>专家人才，<br />与您面对面。</h1>
     </header>
     <div className="exhibition-tools">
       <AudioDevices audio={video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
