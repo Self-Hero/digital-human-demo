@@ -324,12 +324,16 @@ button:disabled {
   height: 210px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   font-size: 40px;
   line-height: 1.75;
   font-weight: 500;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.messages::-webkit-scrollbar {
+  display: none;
 }
 
 .realtime-composer {

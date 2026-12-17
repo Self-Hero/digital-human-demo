@@ -123,11 +123,11 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
     const timer = window.setTimeout(() => setReadUserMessageId(latestUserMessageId), USER_MESSAGE_HOLD_MS);
     return () => window.clearTimeout(timer);
   }, [conversing, latestUserMessageId]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (messages.current) {
-      messages.current.scrollTop = displayedMessage?.role === "user" ? 0 : messages.current.scrollHeight;
+      messages.current.scrollTop = 0;
     }
-  }, [conversing, displayedMessage]);
+  }, [conversing, displayedMessage?.id]);
   const resumePlayback = () => {
     if (showIdleVideo) void idleVideo.current?.play().catch(() => undefined);
     if (video.current?.srcObject) {
