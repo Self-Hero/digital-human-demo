@@ -13,12 +13,18 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
    const devices = new EventTarget();
    window.testState.inputs = [];
    window.testState.devices = [
+     {kind:'audioinput',deviceId:'default',label:'Default microphone'},
+     {kind:'audioinput',deviceId:'communications',label:'Communications microphone'},
+     {kind:'audioinput',deviceId:'display-mic',label:'Display microphone'},
      {kind:'audioinput',deviceId:'display-mic',label:'Display microphone'},
      {kind:'audioinput',deviceId:'usb-mic',label:'USB microphone'},
      {kind:'audiooutput',deviceId:'display-speaker',label:'Display speaker'},
      {kind:'audiooutput',deviceId:'usb-speaker',label:'USB speaker'}
    ];
-   devices.enumerateDevices = async () => [...window.testState.devices];
+   devices.enumerateDevices = async () =>
+     location.search.includes('hide-device-names') && !window.testState.micRequests
+       ? []
+       : [...window.testState.devices];
    devices.getUserMedia = async constraints => {
      window.testState.micRequests++;
      const id = constraints.audio?.deviceId?.exact || '';
@@ -118,7 +124,13 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  const initialPosts=await page.evaluate(()=>window.testState.requests.filter(r=>r.startsWith('POST')).length);
  assert.ok(initialPosts>=2);
  const trigger=page.getByRole('button',{name:'音频设备',exact:true});
- await trigger.click();await page.getByRole('button',{name:'关闭设备设置'}).click();
+ await trigger.click();
+ const closeDevices = page.getByRole('button',{name:'关闭设备设置'});
+ const panelBounds = await page.locator('#audio-device-panel').boundingBox();
+ const closeBounds = await closeDevices.boundingBox();
+ assert.ok(closeBounds.x > panelBounds.x + panelBounds.width / 2);
+ assert.equal(await closeDevices.innerText(),'');
+ await closeDevices.click();
  assert.equal(await page.locator('#audio-device-panel').count(),0);
  await trigger.click();await page.keyboard.press('Escape');assert.equal(await page.locator('#audio-device-panel').count(),0);
  await trigger.click();await page.mouse.click(10,650);assert.equal(await page.locator('#audio-device-panel').count(),0);
@@ -246,14 +258,36 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  await trigger.click();
  const input = page.getByLabel('收音设备');
  const output = page.getByLabel('播放设备');
+ const confirm = page.getByRole('button',{name:'确定',exact:true});
+ await input.locator('option[value="display-mic"]').waitFor({state:'attached'});
+ assert.equal(await input.locator('option').count(),3);
+ assert.equal(await page.getByRole('button',{name:'允许麦克风'}).count(),0);
+ await page.evaluate(()=>{
+   window.testState.devices.push({kind:'audioinput',deviceId:'added-mic',label:'Exhibition USB microphone'});
+   navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+ });
+ const added = input.getByRole('option',{name:'Exhibition USB microphone'});
+ await added.waitFor({state:'attached'});
+ await page.evaluate(()=>window.unplug('added-mic'));
+ await added.waitFor({state:'detached'});
  const waitForMic = id => page.waitForFunction(id => {
    const tracks = window.testState.inputs.filter(track => !track.stopped);
    return tracks.length === 1 && tracks[0].id === id;
  },id);
  const waitForSpeaker = id => live.evaluate((video,id) => video.testSink === id,id);
  await input.selectOption('display-mic');
- await waitForMic('display-mic');
  await output.selectOption('display-speaker');
+ await waitForMic('');
+ assert.ok(await waitForSpeaker(''));
+ await closeDevices.click();
+ await trigger.click();
+ assert.equal(await input.inputValue(),'');
+ assert.equal(await output.inputValue(),'');
+ await input.selectOption('display-mic');
+ await output.selectOption('display-speaker');
+ await confirm.click();
+ await confirm.waitFor({state:'detached'});
+ await waitForMic('display-mic');
  await page.waitForFunction(()=>localStorage.getItem('audio-output-device')==='display-speaker');
  assert.ok(await waitForSpeaker('display-speaker'));
  const beforeWake = await page.evaluate(()=>window.testState.inputs.length);
@@ -266,13 +300,16 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  await page.waitForFunction(count=>window.testState.inputs.length>count,beforeWake);
  await waitForMic('display-mic');
  const offersBeforeSwitch = avatarOffers;
+ await trigger.click();
  await input.selectOption('usb-mic');
- await waitForMic('usb-mic');
  await output.selectOption('usb-speaker');
+ await confirm.click();
+ await waitForMic('usb-mic');
  await page.waitForFunction(()=>localStorage.getItem('audio-output-device')==='usb-speaker');
  assert.ok(await waitForSpeaker('usb-speaker'));
  await page.evaluate(()=>window.unplug('usb-speaker'));
  await page.waitForFunction(()=>localStorage.getItem('audio-output-device')===null);
+ await trigger.click();
  assert.equal(await output.inputValue(),'');
  assert.ok(await waitForSpeaker(''));
  await page.evaluate(()=>window.unplug('usb-mic'));
@@ -284,11 +321,13 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
    const track = window.testState.inputs.findLast(track => !track.stopped);
    track.onended();
  });
- await page.getByRole('button',{name:'重新收音'}).click();
+ await confirm.click();
  await waitForMic('');
+ await trigger.click();
  await input.selectOption('display-mic');
- await waitForMic('display-mic');
  await output.selectOption('display-speaker');
+ await confirm.click();
+ await waitForMic('display-mic');
  await page.waitForFunction(()=>localStorage.getItem('audio-output-device')==='display-speaker');
  await page.reload();
  await waitForMic('display-mic');
@@ -299,6 +338,27 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  await page.reload();
  await waitForMic('');
  assert.equal(await page.evaluate(()=>localStorage.getItem('audio-input-device')),null);
+ await page.goto(baseUrl+'?permission=prompt&delayed-media');
+ await trigger.click();
+ await input.selectOption('usb-mic');
+ assert.equal(await page.evaluate(()=>window.testState.micRequests),0);
+ assert.equal(await page.getByRole('button',{name:'允许麦克风'}).count(),0);
+ await confirm.click();
+ await confirm.waitFor({state:'detached'});
+ assert.equal(await page.evaluate(()=>window.testState.inputs[0]?.id),'usb-mic');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('audio-input-device')),'usb-mic');
+ await page.evaluate(()=>localStorage.removeItem('audio-input-device'));
+ await page.goto(baseUrl+'?permission=prompt&delayed-media&hide-device-names');
+ await trigger.click();
+ assert.equal(await input.locator('option').count(),1);
+ assert.equal(await page.evaluate(()=>window.testState.micRequests),0);
+ await confirm.click();
+ await page.waitForFunction(()=>window.testState.inputs[0]?.stopped);
+ await input.selectOption('usb-mic');
+ await confirm.click();
+ await confirm.waitFor({state:'detached'});
+ assert.equal(await page.evaluate(()=>window.testState.micRequests),1);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('audio-input-device')),'usb-mic');
  assert.deepEqual(errors,[]);
  console.log('PASS: activation, transcript, device switching in standby and in conversation, disconnect fallback, retry and persistence');
  } finally {await browser.close()}

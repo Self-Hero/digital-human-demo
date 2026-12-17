@@ -400,9 +400,36 @@ button:disabled {
   box-shadow: 0 12px 40px #0004;
 }
 
+.audio-device-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.audio-device-close:hover {
+  background: #f7f0f0;
+}
+
+.audio-device-close svg {
+  width: 36px;
+  height: 36px;
+}
+
 .audio-device-panel label {
   display: block;
   margin-top: 24px;
+}
+
+.audio-device-panel label:first-of-type {
+  margin-top: 40px;
 }
 
 .audio-device-panel select {
@@ -419,6 +446,15 @@ button:disabled {
 .audio-device-panel .auxiliary-button {
   border-color: #d6cccd;
   background: #f7f0f0;
+}
+
+.audio-device-panel .audio-device-confirm {
+  display: block;
+  width: 100%;
+  margin-top: 32px;
+  border-color: transparent;
+  background: var(--red);
+  color: #fff;
 }
 
 .exhibition-busy {
