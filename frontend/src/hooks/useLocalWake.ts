@@ -17,7 +17,7 @@ function pcm16(input: Float32Array, rate: number) {
 }
 
 export function useLocalWake(phrase: string, enabled: boolean, clientId: string, inputDeviceId: string,
-  onWake: (text: string) => Promise<void>) {
+  onWake: (text: string) => Promise<void>, selectInputDevice: (id: string) => void) {
   const [needsAction, setNeedsAction] = useState(false);
   const [message, setMessage] = useState('');
   const [listening, setListening] = useState(false);
@@ -74,6 +74,17 @@ export function useLocalWake(phrase: string, enabled: boolean, clientId: string,
           ...(inputDeviceId ? { deviceId: { exact: inputDeviceId } } : {}),
         } });
         if (disposed || closed) { stream.getTracks().forEach(t => t.stop()); return; }
+        for (const track of stream.getAudioTracks()) {
+          track.onended = () => {
+            if (disposed || closed) return;
+            if (inputDeviceId) {
+              release();
+              selectInputDevice('');
+            } else {
+              again();
+            }
+          };
+        }
         context = new AudioContext(); await context.resume();
         if (disposed || closed) { void context.close(); return; }
         const url = appUrl('/api/v1/wake/audio'); url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -102,13 +113,16 @@ export function useLocalWake(phrase: string, enabled: boolean, clientId: string,
         };
       } catch (error) {
         if (disposed || closed) return;
-        if (error instanceof DOMException && ['NotAllowedError', 'SecurityError'].includes(error.name)) {
+        if (inputDeviceId && error instanceof DOMException && ['NotFoundError', 'OverconstrainedError'].includes(error.name)) {
+          release();
+          selectInputDevice('');
+        } else if (error instanceof DOMException && ['NotAllowedError', 'SecurityError'].includes(error.name)) {
           release(); setNeedsAction(true); setMessage('请在浏览器设置中允许麦克风权限');
         } else { again(); }
       }
     };
     void start();
     return () => { disposed = true; window.clearTimeout(timer); cleanup?.(); };
-  }, [enabled, supported, needsAction, clientId, inputDeviceId, retry]);
+  }, [enabled, supported, needsAction, clientId, inputDeviceId, retry, selectInputDevice]);
   return { phrase, supported, needsAction, message, listening, enable };
 }

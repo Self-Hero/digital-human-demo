@@ -32,7 +32,6 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
   const video = useRef<HTMLVideoElement>(null);
   const idleVideo = useRef<HTMLVideoElement>(null);
   const messages = useRef<HTMLDivElement>(null);
-  const autoMicAttempted = useRef(false);
   const [blocked, setBlocked] = useState(false);
   const [hasFrame, setHasFrame] = useState(false);
   const [idleHasFrame, setIdleHasFrame] = useState(false);
@@ -111,18 +110,14 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
     };
   }, [mediaStream, onMediaReady]);
   useEffect(() => {
-    if (!conversing) { autoMicAttempted.current = false; setSeconds(0); return; }
+    if (!conversing) { setSeconds(0); return; }
     const start = Date.now();
     const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
     return () => window.clearInterval(timer);
   }, [conversing]);
   useEffect(() => {
-    if (conversation.state === 'connecting') autoMicAttempted.current = false;
-    if (conversing && conversation.ready && !autoMicAttempted.current) {
-      autoMicAttempted.current = true;
-      void conversation.startMicrophone();
-    }
-  }, [conversing, conversation.ready, conversation.state, conversation.startMicrophone]);
+    if (conversing && conversation.ready) void conversation.startMicrophone();
+  }, [conversing, conversation.ready, conversation.startMicrophone]);
   useEffect(() => {
     if (!conversing || !latestUserMessageId) return;
     const timer = window.setTimeout(() => setReadUserMessageId(latestUserMessageId), USER_MESSAGE_HOLD_MS);
@@ -147,7 +142,9 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
       <h1>专家人才，<br />与您面对面。</h1>
     </header>
     <div className="exhibition-tools">
-      <AudioDevices audio={video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
+      <AudioDevices audio={video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice}
+        microphoneActive={conversation.microphoneActive}
+        retryInput={conversing && conversation.ready ? conversation.startMicrophone : undefined} />
     </div>
     <div className="stage">
       <div className="stage-media" onClick={resumePlayback}>

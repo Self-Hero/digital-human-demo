@@ -311,6 +311,16 @@ export function useConversation(
     }
   }, [avatarSessionId]);
 
+  const selectInputDevice = useCallback((id: string) => {
+    if (id === inputDeviceId) return;
+    releaseMicrophone();
+    setInputDeviceId(id);
+    try {
+      if (id) localStorage.setItem('audio-input-device', id);
+      else localStorage.removeItem('audio-input-device');
+    } catch { /* Storage may be disabled. */ }
+  }, [inputDeviceId, releaseMicrophone]);
+
   const startMicrophone = useCallback(async (): Promise<boolean> => {
     if (!activeRef.current || !readyRef.current) return false;
     if (mediaStreamRef.current) return true;
@@ -352,8 +362,12 @@ export function useConversation(
       stream.getAudioTracks().forEach(track => {
         track.onended = () => {
           if (mediaStreamRef.current !== stream) return;
+          if (inputDeviceId) {
+            selectInputDevice('');
+            return;
+          }
           releaseMicrophone();
-          setError('收音设备已断开，请选择设备后重新开启麦克风');
+          setError('收音设备已断开，请在音频设备中重新收音');
           setState('idle');
         };
       });
@@ -388,16 +402,21 @@ export function useConversation(
       silentGainRef.current = silentGain;
       setError(null);
       setMicrophoneActive(true);
-      setState("listening");
+      setState(current => ['speaking', 'thinking'].includes(current) ? current : 'listening');
       return true;
     } catch (microphoneError) {
       if (generation !== microphoneGeneration.current) return false;
       releaseMicrophone();
       const name = microphoneError instanceof Error ? microphoneError.name : '';
+      const missingDevice = ['NotFoundError', 'OverconstrainedError'].includes(name);
+      if (inputDeviceId && missingDevice) {
+        selectInputDevice('');
+        return false;
+      }
       if (name === 'NotAllowedError') setNeedsAudioActivation(true);
       setError(name === 'NotAllowedError'
         ? '请允许麦克风权限后重试'
-        : ['NotFoundError', 'OverconstrainedError'].includes(name)
+        : missingDevice
           ? '未找到所选麦克风，请在音频设备中重新选择'
           : '麦克风无法使用，请检查设备连接或是否被其他程序占用');
       setState("error");
@@ -405,13 +424,7 @@ export function useConversation(
     } finally {
       if (generation === microphoneGeneration.current) microphonePending.current = false;
     }
-  }, [releaseMicrophone, inputDeviceId]);
-
-  const selectInputDevice = useCallback((id: string) => {
-    releaseMicrophone();
-    setInputDeviceId(id);
-    try { localStorage.setItem('audio-input-device', id); } catch { /* Storage may be disabled. */ }
-  }, [releaseMicrophone]);
+  }, [releaseMicrophone, inputDeviceId, selectInputDevice]);
 
   const stopMicrophone = useCallback(() => {
     releaseMicrophone();

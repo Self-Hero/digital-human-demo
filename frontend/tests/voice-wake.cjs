@@ -10,10 +10,39 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
    window.testState={requests:[], sends:[], recognitions:[], sockets:[], offset:0, tracksStopped:0, micRequests:0};
    const realNow=Date.now;Date.now=()=>realNow()+window.testState.offset;
    navigator.permissions.query=async()=>({state:location.search.includes('permission=prompt')?'prompt':'granted',addEventListener(){},removeEventListener(){}});
-   Object.defineProperty(navigator,'mediaDevices',{value:{
-     getUserMedia:async()=>{window.testState.micRequests++;return {getTracks:()=>[{stop(){window.testState.tracksStopped++}}],getAudioTracks:()=>[{}]}},
-     enumerateDevices:async()=>[],addEventListener(){},removeEventListener(){}
-   }});
+   const devices = new EventTarget();
+   window.testState.inputs = [];
+   window.testState.devices = [
+     {kind:'audioinput',deviceId:'display-mic',label:'Display microphone'},
+     {kind:'audioinput',deviceId:'usb-mic',label:'USB microphone'},
+     {kind:'audiooutput',deviceId:'display-speaker',label:'Display speaker'},
+     {kind:'audiooutput',deviceId:'usb-speaker',label:'USB speaker'}
+   ];
+   devices.enumerateDevices = async () => [...window.testState.devices];
+   devices.getUserMedia = async constraints => {
+     window.testState.micRequests++;
+     const id = constraints.audio?.deviceId?.exact || '';
+     if (id && !window.testState.devices.some(device => device.deviceId === id)) {
+       throw new DOMException('Missing microphone','OverconstrainedError');
+     }
+     const track = {id, stopped:false, stop(){this.stopped=true;window.testState.tracksStopped++}};
+     window.testState.inputs.push(track);
+     return {getTracks:()=>[track],getAudioTracks:()=>[track]};
+   };
+   window.unplug = id => {
+     window.testState.devices = window.testState.devices.filter(device => device.deviceId !== id);
+     for (const track of window.testState.inputs) {
+       if (track.id === id && !track.stopped) track.onended?.();
+     }
+     devices.dispatchEvent(new Event('devicechange'));
+   };
+   Object.defineProperty(navigator,'mediaDevices',{value:devices});
+   HTMLMediaElement.prototype.setSinkId = async function(id){
+     if (id && !window.testState.devices.some(device => device.deviceId === id)) {
+       throw new DOMException('Missing speaker','NotFoundError');
+     }
+     this.testSink = id;
+   };
    window.AudioContext=class {state='running';sampleRate=48000;resume(){return Promise.resolve()}close(){return Promise.resolve()}createMediaStreamSource(){return {connect(){},disconnect(){}}}createScriptProcessor(){return {connect(){},disconnect(){}}}createGain(){return {gain:{value:0},connect(){},disconnect(){}}}};
    window.MediaStream=class {constructor(tracks){this.tracks=tracks}getTracks(){return this.tracks}getVideoTracks(){return this.tracks.filter(t=>t.kind==='video')}getAudioTracks(){return this.tracks.filter(t=>t.kind==='audio')}};
    Object.defineProperty(HTMLMediaElement.prototype,'srcObject',{get(){return this.testStream},set(value){this.testStream=value}});
@@ -214,13 +243,63 @@ const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:5179/';
  await page.goto(baseUrl+'?mode=local');
  await page.waitForFunction(()=>window.testState.sockets.some(s=>s.url.includes('/wake/audio')));
  await assertWakeHidden();
+ await trigger.click();
+ const input = page.getByLabel('收音设备');
+ const output = page.getByLabel('播放设备');
+ const waitForMic = id => page.waitForFunction(id => {
+   const tracks = window.testState.inputs.filter(track => !track.stopped);
+   return tracks.length === 1 && tracks[0].id === id;
+ },id);
+ const waitForSpeaker = id => live.evaluate((video,id) => video.testSink === id,id);
+ await input.selectOption('display-mic');
+ await waitForMic('display-mic');
+ await output.selectOption('display-speaker');
+ await page.waitForFunction(()=>localStorage.getItem('audio-output-device')==='display-speaker');
+ assert.ok(await waitForSpeaker('display-speaker'));
+ const beforeWake = await page.evaluate(()=>window.testState.inputs.length);
  await page.evaluate(phrase=>{
    const socket=window.testState.sockets.findLast(s=>s.url.includes('/wake/audio'));
    socket.onmessage?.({data:JSON.stringify({type:'wake.ready'})});
    socket.onmessage?.({data:JSON.stringify({type:'wake.detected',text:phrase})});
  },name);
  await page.waitForSelector('.consulting');
+ await page.waitForFunction(count=>window.testState.inputs.length>count,beforeWake);
+ await waitForMic('display-mic');
+ const offersBeforeSwitch = avatarOffers;
+ await input.selectOption('usb-mic');
+ await waitForMic('usb-mic');
+ await output.selectOption('usb-speaker');
+ await page.waitForFunction(()=>localStorage.getItem('audio-output-device')==='usb-speaker');
+ assert.ok(await waitForSpeaker('usb-speaker'));
+ await page.evaluate(()=>window.unplug('usb-speaker'));
+ await page.waitForFunction(()=>localStorage.getItem('audio-output-device')===null);
+ assert.equal(await output.inputValue(),'');
+ assert.ok(await waitForSpeaker(''));
+ await page.evaluate(()=>window.unplug('usb-mic'));
+ await waitForMic('');
+ assert.equal(await input.inputValue(),'');
+ assert.equal(avatarOffers,offersBeforeSwitch);
+ assert.equal(await end.isVisible(),true);
+ await page.evaluate(()=>{
+   const track = window.testState.inputs.findLast(track => !track.stopped);
+   track.onended();
+ });
+ await page.getByRole('button',{name:'重新收音'}).click();
+ await waitForMic('');
+ await input.selectOption('display-mic');
+ await waitForMic('display-mic');
+ await output.selectOption('display-speaker');
+ await page.waitForFunction(()=>localStorage.getItem('audio-output-device')==='display-speaker');
+ await page.reload();
+ await waitForMic('display-mic');
+ await page.waitForFunction(()=>document.querySelector('.avatar-live-video').testSink==='display-speaker');
+ await page.evaluate(()=>window.unplug('display-mic'));
+ await waitForMic('');
+ await page.evaluate(()=>localStorage.setItem('audio-input-device','missing-mic'));
+ await page.reload();
+ await waitForMic('');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('audio-input-device')),null);
  assert.deepEqual(errors,[]);
- console.log('PASS: touch and hidden speech activation; media switching; single transcript; service recovery; device panel');
+ console.log('PASS: activation, transcript, device switching in standby and in conversation, disconnect fallback, retry and persistence');
  } finally {await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
