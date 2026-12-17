@@ -45,7 +45,7 @@ export default function App() {
     void release();
   }, [disconnect, release, stopMicrophone]);
 
-  const wake = useWakeWord(wakePhraseFor(currentPersona().name),
+  useWakeWord(wakePhraseFor(currentPersona().name),
     visible && access.presenceReady && access.ownsConversation && conversation.ready &&
     !conversation.active && mediaReady && avatar.connectionState === 'connected', conversation.wakeConversation,
     access.clientId, conversation.inputDeviceId);
@@ -102,6 +102,6 @@ export default function App() {
 
   return (
     <ConsultationV2 avatar={avatar} conversation={conversation} access={access}
-      wake={wake} onDisconnect={conversation.endConversation} onMediaReady={setMediaReady} />
+      onDisconnect={conversation.endConversation} onMediaReady={setMediaReady} />
   );
 }

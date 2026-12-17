@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Mic, PhoneOff } from "lucide-react";
-import { shortWakePhraseFor, wakePhraseFor } from '../wakeText';
-import type { useWakeWord } from '../hooks/useWakeWord';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Phone } from "lucide-react";
+import ribbons from "../assets/exhibition-ribbons.svg";
+import { wakePhraseFor } from '../wakeText';
 import { appPath } from "../appPath";
 import { currentPersona } from "../personas";
 import { AudioDevices } from './AudioDevices';
@@ -10,27 +10,25 @@ import type { useAvatarSession } from "../hooks/useAvatarSession";
 import type { useConversation } from "../hooks/useConversation";
 import type { useConversationAccess } from "../hooks/useConversationAccess";
 
-const labels = { connecting: "正在连接", idle: "准备收音", listening: "正在聆听", thinking: "正在思考", speaking: "正在回答", error: "连接异常" };
+const labels = { connecting: "正在连接", idle: "正在聆听", listening: "正在聆听", thinking: "正在思考", speaking: "正在回复", error: "连接异常" };
 const USER_MESSAGE_HOLD_MS = 1_200;
+const CANVAS_WIDTH = 1080;
+const CANVAS_HEIGHT = 3840;
 
-function Wave({ className = "live-wave" }: { className?: string }) {
-  return <svg className={className} viewBox="0 0 28 24" aria-hidden="true"><path d="M3 11v2" /><path d="M8 7v10" /><path d="M14 3v18" /><path d="M20 6v12" /><path d="M25 10v4" /></svg>;
-}
 interface Props {
   avatar: ReturnType<typeof useAvatarSession>;
   conversation: ReturnType<typeof useConversation>;
   access: ReturnType<typeof useConversationAccess>;
-  wake: ReturnType<typeof useWakeWord>;
   onDisconnect: () => void;
   onMediaReady: (ready: boolean) => void;
 }
 
-export function ConsultationV2({ avatar, conversation, access, wake, onDisconnect, onMediaReady }: Props) {
+export function ConsultationV2({ avatar, conversation, access, onDisconnect, onMediaReady }: Props) {
   const person = currentPersona();
   const connected = avatar.connectionState === "connected";
   const conversing = connected && conversation.active;
   const busy = access.conversationActive && !access.ownsConversation;
-  const pending = access.requestPending || avatar.connectionState === "connecting";
+  const canvas = useRef<HTMLElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const idleVideo = useRef<HTMLVideoElement>(null);
   const messages = useRef<HTMLDivElement>(null);
@@ -39,6 +37,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
   const [hasFrame, setHasFrame] = useState(false);
   const [idleHasFrame, setIdleHasFrame] = useState(false);
   const [seconds, setSeconds] = useState(0);
+  const [scale, setScale] = useState(1);
   const [readUserMessageId, setReadUserMessageId] = useState<string>();
   const latest = conversation.transcript.at(-1);
   const latestUserMessage = useMemo(() => {
@@ -52,16 +51,24 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
     ? latestUserMessage
     : latest;
   const error = userFacingError(access.error ?? avatar.error ?? (connected ? conversation.error : null));
-  const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || "avatar-poster.jpg");
-  const configuredIdle = import.meta.env.VITE_AVATAR_IDLE_IMAGE;
+  const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || import.meta.env.VITE_AVATAR_IDLE_IMAGE || "avatar-poster.jpg");
   const idleSource = appPath(import.meta.env.VITE_AVATAR_IDLE_VIDEO || 'avatar-idle.mp4');
-  const showIdle = !!configuredIdle && connected && !avatar.playbackSpeaking && conversation.state !== "speaking";
-  const showIdleVideo = !hasFrame && !showIdle;
+  const showIdleVideo = !conversing || !hasFrame;
   const mediaStream = useMemo(() => {
     const picture = avatar.videoStream?.getVideoTracks()[0];
     const sound = avatar.audioStream?.getAudioTracks()[0];
     return picture && sound ? new MediaStream([picture, sound]) : null;
   }, [avatar.videoStream, avatar.audioStream]);
+
+  useLayoutEffect(() => {
+    const frame = canvas.current?.parentElement;
+    if (!frame) return;
+    const fit = () => setScale(Math.min(frame.clientWidth / CANVAS_WIDTH, frame.clientHeight / CANVAS_HEIGHT));
+    const observer = new ResizeObserver(fit);
+    fit();
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const element = idleVideo.current;
@@ -126,63 +133,75 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
       messages.current.scrollTop = displayedMessage?.role === "user" ? 0 : messages.current.scrollHeight;
     }
   }, [conversing, displayedMessage]);
-  useEffect(() => {
-    const resize = () => document.documentElement.style.setProperty("--app-height", `${Math.round(Math.min(window.innerHeight, window.visualViewport?.height ?? window.innerHeight))}px`);
-    resize();
-    window.addEventListener("resize", resize);
-    window.visualViewport?.addEventListener("resize", resize);
-    return () => { window.removeEventListener("resize", resize); window.visualViewport?.removeEventListener("resize", resize); };
-  }, []);
-
   const resumePlayback = () => {
     if (showIdleVideo) void idleVideo.current?.play().catch(() => undefined);
-    void video.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
+    if (video.current?.srcObject) {
+      void video.current.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
+    }
   };
+  const time = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
-  return <main className={`app realtime-app${conversing ? " consulting" : ""}`} data-media-connected={connected} data-state={conversing ? conversation.state : pending ? "connecting" : "idle"}>
-    <div className="stage" onClick={resumePlayback}>
-      <video className="avatar-live-video" ref={video} autoPlay playsInline aria-label={`${person.name}实时数字人`} />
-      <video className="avatar-idle-video" ref={idleVideo} src={idleSource} autoPlay loop muted playsInline preload="auto" hidden={!showIdleVideo} onPlaying={() => setIdleHasFrame(true)} onError={() => setIdleHasFrame(false)} aria-label={`${person.name}待机视频`} />
-      <img className="stage-poster" src={showIdle ? appPath(configuredIdle) : poster} hidden={!showIdle && (hasFrame || idleHasFrame)} alt="" aria-hidden="true" onError={(event) => { event.currentTarget.hidden = true; }} />
-      <div className="stage-shade" />
-    </div>
-    <header className="header">
-      <div className="status" role="status">
-        <span className="connection-dot" aria-hidden="true" />
-        <span id="statusText">{busy ? "当前数字人使用中" : pending ? "正在连接" : "实时数字人咨询"}</span>
-        <span className="call-identity"><span id="callPersonName">{person.name}</span><span id="callPersonTitle">{person.title}</span></span>
-        <span id="callTime" aria-label="通话时长">{String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}</span>
-      </div>
-      <AudioDevices audio={video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
+  return <main ref={canvas} style={{ zoom: scale }} className={`exhibition${conversing ? " consulting" : ""}`} data-media-connected={connected} data-state={conversing ? conversation.state : "idle"}>
+    <img className="exhibition-ribbons" src={ribbons} alt="" aria-hidden="true" />
+    <header className="exhibition-title">
+      <h1>光谷人才，<br />与您面对面。</h1>
     </header>
-    {conversing && <>
-      <section className="conversation" aria-label="实时对话" data-speaker={displayedMessage?.role ?? "none"} data-activity={conversation.state}>
-        <div className="transcript-heading"><span className="transcript-speaker">{displayedMessage?.role === "user" ? "您" : person.name}</span><span className="transcript-state" role="status"><Wave />{labels[conversation.state]}</span></div>
-        <div className="messages" ref={messages} role="log" aria-live="polite">
-          {displayedMessage ? (
-            <article className={`message ${displayedMessage.role}`} key={displayedMessage.id}>
-              <div className="bubble">{displayedMessage.text}</div>
-            </article>
-          ) : <p className="transcript-placeholder">{conversation.state === "connecting" ? "正在建立语音连接，请稍候…" : "直接开口，即可开始咨询"}</p>}
-        </div>
-      </section>
-      <footer className="composer realtime-composer">
-        <button className="hangup-btn" aria-label="立即结束通话" onClick={onDisconnect}><PhoneOff /><span>立即结束</span></button>
-        <p className="input-hint">直接开口即可提问，回答中也可随时打断</p>
-      </footer>
-    </>}
-    {!conversing && <p className="wake-prompt" role="status"><span className="wake-prompt-icon"><Mic aria-hidden="true" /></span><span>{pending ? '正在连接，请稍候…' : busy ? '当前数字人使用中' : wake.message || (wake.listening ? <>请说 “<strong>{shortWakePhraseFor(person.name)}</strong>” 开启对话</> : wake.needsAction ? '允许麦克风后即可语音唤醒' : '正在准备语音唤醒…')}</span></p>}
-    {!conversing && <section className="splash"><div className="splash-bottom">
-      <div className="assistant-caption">
-        <p className="intro-eyebrow">AI 数字人 · 实时语音咨询</p>
-        <div className="intro-heading"><h1>{person.name}</h1>{person.title && <span className="person-title">{person.title}</span>}</div>
-        <ul className="intro-badges">{person.badges.map(badge => <li key={badge}><span className="badge-star" aria-hidden="true">★</span>{badge}</li>)}</ul>
-        <div className="intro-affiliations">{person.affiliations.map(item => <p key={item.organization}><strong>{item.organization}</strong><span>{item.position}</span></p>)}</div>
+    <div className="exhibition-tools">
+      <AudioDevices audio={video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
+    </div>
+    <div className="stage">
+      <div className="stage-media" onClick={resumePlayback}>
+        <video className="avatar-live-video" ref={video} autoPlay playsInline aria-label={`${person.name}实时数字人`} aria-hidden={showIdleVideo} />
+        <video className="avatar-idle-video" ref={idleVideo} src={idleSource} autoPlay loop muted playsInline preload="auto" hidden={!showIdleVideo} data-ready={idleHasFrame} onPlaying={() => setIdleHasFrame(true)} onError={() => setIdleHasFrame(false)} aria-label={`${person.name}待机视频`} />
+        <img className="stage-poster" src={poster} hidden={!showIdleVideo || idleHasFrame || hasFrame} alt="" aria-hidden="true" />
       </div>
-      {busy && <button className="reclaim-button" disabled={access.reclaimPending} onClick={() => void access.reclaimInactive()}>{access.reclaimPending ? "正在检查" : "尝试释放闲置会话"}</button>}
-      <button className="start-consultation" disabled={busy || !connected || !conversation.ready || !access.ownsConversation} onClick={() => { resumePlayback(); void conversation.wakeConversation(wakePhraseFor(person.name)); }}><span className="enter-icon"><Mic aria-hidden="true" /></span><span id="enterLabel">开始实时咨询</span><Wave className="enter-wave" /></button>
-    </div></section>}
-    {(blocked || (conversing && conversation.needsAudioActivation)) && connected && <p className="toast" role="status">浏览器阻止了自动播放或收音，请通过展厅启动器重新打开页面</p>}
+      {!conversing && <button className="start-consultation"
+        disabled={busy || !connected || !conversation.ready || !access.ownsConversation}
+        onClick={() => { resumePlayback(); void conversation.wakeConversation(wakePhraseFor(person.name)); }}>
+        <span className="enter-icon" aria-hidden="true">
+          <span className="enter-ring" />
+          <span className="enter-dot" />
+        </span>
+        <span className="enter-label"><span>轻触屏幕</span><span>与数字人实时对话</span></span>
+      </button>}
+    </div>
+    <div className="exhibition-details">
+      {conversing ? <>
+        <section className="conversation" aria-label="实时对话" data-speaker={displayedMessage?.role ?? "none"} data-activity={conversation.state}>
+          <div className="transcript-heading">
+            <div className="transcript-identity">
+              <span className="transcript-speaker">{displayedMessage?.role === "user" ? "您" : person.name}</span>
+              <span className="call-time" aria-label="通话时长">{time}</span>
+            </div>
+            <span className="transcript-state" role="status">
+              <span className="live-wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+              {labels[conversation.state]}
+            </span>
+          </div>
+          <div className="messages" ref={messages} role="log" aria-live="polite" tabIndex={0}>
+            {displayedMessage && <p className="message" key={displayedMessage.id}>{displayedMessage.text}</p>}
+          </div>
+        </section>
+        <div className="realtime-composer">
+          <button className="hangup-btn" aria-label="立即结束通话" onClick={onDisconnect}><Phone size={50} aria-hidden="true" /><span>立即结束</span></button>
+          <p className="input-hint">直接开口即可提问，回答中也可随时打断</p>
+        </div>
+      </> : <p className="exhibition-greeting">
+        您好，我是{person.name}的 AI 数字人。<br />
+        {person.name === "马新强" ? "关于华工科技，欢迎随时向我提问。" : "欢迎随时向我提问。"}
+      </p>}
+      <div className="exhibition-person">
+        <p className="person-name">— {person.name}{person.title}</p>
+        {person.affiliations.map(({ organization, position }) => <p key={organization}>{organization} {position}</p>)}
+      </div>
+      {person.name === "马新强" && <p className="exhibition-location">A · 序厅 ｜ 光谷创业者</p>}
+      {busy && <div className="exhibition-busy">
+        <span role="status">当前数字人使用中</span>
+        <button className="auxiliary-button" disabled={access.reclaimPending} onClick={() => void access.reclaimInactive()}>{access.reclaimPending ? "正在检查" : "尝试释放闲置会话"}</button>
+      </div>}
+      <footer className="exhibition-disclaimer">AI 数字人 · 回答由人工智能生成，仅供参考</footer>
+    </div>
+    {conversing && (blocked || conversation.needsAudioActivation) && <p className="toast" role="status">浏览器阻止了自动播放或收音，请通过展厅启动器重新打开页面</p>}
     {error && <div className="toast" role="alert">{error}</div>}
   </main>;
 }
