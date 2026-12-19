@@ -50,6 +50,7 @@ button:disabled {
 .exhibition {
   --gold: #e6c674;
   --red: #8a2124;
+  --stage-tint: 138 33 36;
   position: relative;
   width: 1080px;
   height: 3840px;
@@ -60,6 +61,11 @@ button:disabled {
   background: linear-gradient(180deg, #7a1b1f 0px, var(--red) 880px, var(--red) 2440px, #6f181c 3840px);
 }
 
+.exhibition--panyuan {
+  --stage-tint: 69 166 208;
+  background: linear-gradient(180deg, #3e9bc6 0px, #45a6d0 880px, #45a6d0 2440px, #2f82b0 3840px);
+}
+
 .exhibition-ribbons {
   position: absolute;
   inset: 0;
@@ -67,6 +73,10 @@ button:disabled {
   height: 100%;
   z-index: 1;
   pointer-events: none;
+}
+
+.exhibition--panyuan .exhibition-ribbons {
+  filter: brightness(0) invert(1);
 }
 
 .exhibition-title {
@@ -127,13 +137,13 @@ button:disabled {
 .stage-media::before {
   top: -2px;
   height: 202px;
-  background: linear-gradient(var(--red) 2%, rgba(138, 33, 36, .62) 34%, rgba(138, 33, 36, .22) 66%, rgba(138, 33, 36, 0));
+  background: linear-gradient(rgb(var(--stage-tint)) 2%, rgb(var(--stage-tint) / .62) 34%, rgb(var(--stage-tint) / .22) 66%, rgb(var(--stage-tint) / 0));
 }
 
 .stage-media::after {
   bottom: -2px;
   height: 342px;
-  background: linear-gradient(rgba(138, 33, 36, 0), var(--red) 92%);
+  background: linear-gradient(rgb(var(--stage-tint) / 0), rgb(var(--stage-tint)) 92%);
 }
 
 .start-consultation {

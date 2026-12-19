@@ -3,7 +3,7 @@ import { Phone } from "lucide-react";
 import ribbons from "../assets/exhibition-ribbons.svg";
 import { wakePhraseFor } from '../wakeText';
 import { appPath } from "../appPath";
-import { currentPersona } from "../personas";
+import { currentPersona, personas } from "../personas";
 import { AudioDevices } from './AudioDevices';
 import { userFacingError } from '../userFacingError';
 import type { useAvatarSession } from "../hooks/useAvatarSession";
@@ -136,7 +136,7 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
   };
   const time = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
-  return <main ref={canvas} style={{ zoom: scale }} className={`exhibition${conversing ? " consulting" : ""}`} data-media-connected={connected} data-state={conversing ? conversation.state : "idle"}>
+  return <main ref={canvas} style={{ zoom: scale }} className={`exhibition${person === personas.panyuan ? " exhibition--panyuan" : ""}${conversing ? " consulting" : ""}`} data-media-connected={connected} data-state={conversing ? conversation.state : "idle"}>
     <img className="exhibition-ribbons" src={ribbons} alt="" aria-hidden="true" />
     <header className="exhibition-title">
       <h1>专家人才，<br />与您面对面。</h1>
