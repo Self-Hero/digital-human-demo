@@ -66,6 +66,17 @@ button:disabled {
   background: linear-gradient(180deg, #3e9bc6 0px, #45a6d0 880px, #45a6d0 2440px, #2f82b0 3840px);
 }
 
+.exhibition--fengyucai,
+.exhibition--yandapeng {
+  --stage-tint: 255 223 0;
+  background: linear-gradient(180deg, #ffdf00 0px, #ffdf00 2440px, #f6cc00 3840px);
+}
+
+.exhibition--lideren {
+  --stage-tint: 251 184 18;
+  background: linear-gradient(180deg, #fbb812 0px, #fbb812 2440px, #f3a90b 3840px);
+}
+
 .exhibition-ribbons {
   position: absolute;
   inset: 0;
@@ -77,6 +88,15 @@ button:disabled {
 
 .exhibition--panyuan .exhibition-ribbons {
   filter: brightness(0) invert(1);
+}
+
+.exhibition--fengyucai .exhibition-ribbons,
+.exhibition--yandapeng .exhibition-ribbons {
+  filter: saturate(1.8) hue-rotate(8deg);
+}
+
+.exhibition--lideren .exhibition-ribbons {
+  filter: saturate(1.45) hue-rotate(4deg);
 }
 
 .exhibition-title {
