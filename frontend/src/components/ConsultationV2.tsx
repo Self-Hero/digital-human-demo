@@ -140,7 +140,7 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
         const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
         if (element.scrollTop < maxScrollTop) {
           element.scrollTo({
-            top: Math.min(maxScrollTop, element.scrollTop + 15),
+            top: Math.min(maxScrollTop, element.scrollTop + 12),
             behavior: "smooth",
           });
         }
