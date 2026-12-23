@@ -139,10 +139,10 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
       if (element) {
         const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
         if (element.scrollTop < maxScrollTop) {
-          element.scrollTop = Math.min(maxScrollTop, element.scrollTop + 1);
+          element.scrollTop = Math.min(maxScrollTop, element.scrollTop + 80);
         }
       }
-    }, 50);
+    }, 1_000);
     return () => window.clearInterval(timer);
   }, [conversing, displayedMessage?.id]);
   const resumePlayback = () => {
@@ -156,7 +156,7 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
   return <main ref={canvas} style={{ zoom: scale }} className={`exhibition${personaTheme ? ` exhibition--${personaTheme}` : ""}${conversing ? " consulting" : ""}`} data-media-connected={connected} data-state={conversing ? conversation.state : "idle"}>
     <img className="exhibition-ribbons" src={ribbons} alt="" aria-hidden="true" />
     <header className="exhibition-title">
-      <h1>专家人才，<br />与您面对面。</h1>
+      <h1>专家人才<br />与您面对面</h1>
     </header>
     <div className="exhibition-tools">
       <AudioDevices audio={video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice}
