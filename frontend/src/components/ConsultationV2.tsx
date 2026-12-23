@@ -12,7 +12,6 @@ import type { useConversationAccess } from "../hooks/useConversationAccess";
 
 const labels = { connecting: "正在连接", idle: "正在聆听", listening: "正在聆听", thinking: "正在思考", speaking: "正在回复", error: "连接异常" };
 const USER_MESSAGE_HOLD_MS = 1_200;
-const MESSAGE_SCROLL_PX_PER_SECOND = 14;
 const CANVAS_WIDTH = 1080;
 const CANVAS_HEIGHT = 3840;
 
@@ -134,27 +133,18 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
     if (messages.current) messages.current.scrollTop = 0;
   }, [conversing, displayedMessage?.id]);
   useEffect(() => {
-    if (!conversing || displayedMessage?.role !== "assistant") return;
-    let animationFrame = 0;
-    let previousTime = performance.now();
-    const scroll = (time: number) => {
+    if (!conversing || !displayedMessage) return;
+    const timer = window.setInterval(() => {
       const element = messages.current;
       if (element) {
         const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
         if (element.scrollTop < maxScrollTop) {
-          const elapsedSeconds = (time - previousTime) / 1000;
-          element.scrollTop = Math.min(
-            maxScrollTop,
-            element.scrollTop + elapsedSeconds * MESSAGE_SCROLL_PX_PER_SECOND,
-          );
+          element.scrollTop = Math.min(maxScrollTop, element.scrollTop + 1);
         }
       }
-      previousTime = time;
-      animationFrame = window.requestAnimationFrame(scroll);
-    };
-    animationFrame = window.requestAnimationFrame(scroll);
-    return () => window.cancelAnimationFrame(animationFrame);
-  }, [conversing, displayedMessage?.id, displayedMessage?.role]);
+    }, 50);
+    return () => window.clearInterval(timer);
+  }, [conversing, displayedMessage?.id]);
   const resumePlayback = () => {
     if (showIdleVideo) void idleVideo.current?.play().catch(() => undefined);
     if (video.current?.srcObject) {
