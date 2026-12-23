@@ -69,8 +69,16 @@ class ExhibitionSocket:
         return 'ended'
 
 
-async def run_exhibition(bridge, browser):
-    socket = ExhibitionSocket(browser)
+async def run_exhibition(bridge, browser, *, idle_seconds=None):
+    if idle_seconds is None:
+        from app.core.config import get_settings
+
+        idle_seconds = get_settings().realtime_idle_seconds
+    try:
+        socket = ExhibitionSocket(browser, idle_seconds=idle_seconds)
+    except TypeError:
+        # Keep compatibility with test or custom socket subclasses using the old constructor.
+        socket = ExhibitionSocket(browser)
     provider = asyncio.create_task(bridge.run(socket))
     idle = asyncio.create_task(socket.wait_for_sleep())
     try:

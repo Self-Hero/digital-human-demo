@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     doubao_location_city: str = "北京"
     doubao_audit_response: str = "抱歉，这个问题我暂时无法回答。"
     doubao_recv_timeout: int = 120
+    # Close the paid realtime link after a prolonged visitor pause.
+    realtime_idle_seconds: float = 300.0
 
     bailian_base_url: str = (
         "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1"

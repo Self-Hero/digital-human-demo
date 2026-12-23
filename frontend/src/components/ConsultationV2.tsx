@@ -158,7 +158,7 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
         <img className="stage-poster" src={poster} hidden={!showIdleVideo || idleHasFrame || hasFrame} alt="" aria-hidden="true" />
       </div>
       {!conversing && <button className="start-consultation"
-        disabled={busy || !connected || !conversation.ready || !access.ownsConversation}
+        disabled={busy || !connected || !access.ownsConversation}
         onClick={() => { resumePlayback(); void conversation.wakeConversation(wakePhraseFor(person.name)); }}>
         <span className="enter-icon" aria-hidden="true">
           <span className="enter-ring" />

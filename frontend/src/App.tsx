@@ -46,7 +46,7 @@ export default function App() {
   }, [disconnect, release, stopMicrophone]);
 
   useWakeWord(wakePhraseFor(currentPersona().name),
-    visible && access.presenceReady && access.ownsConversation && conversation.ready &&
+    visible && access.presenceReady && access.ownsConversation &&
     !conversation.active && mediaReady && avatar.connectionState === 'connected', conversation.wakeConversation,
     access.clientId, conversation.inputDeviceId, conversation.selectInputDevice);
 

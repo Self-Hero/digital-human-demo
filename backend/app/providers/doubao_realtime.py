@@ -192,6 +192,13 @@ class DoubaoRealtimeBridge:
         except Exception as exc:
             logger.exception("Doubao legacy realtime connection failed")
             with suppress(Exception):
+                if "45000003" in str(exc):
+                    await send(
+                        {
+                            "type": "conversation.sleep",
+                            "reason": "upstream-timeout",
+                        }
+                    )
                 await send({"type": "error", "message": f"豆包实时连接失败：{exc}"})
         finally:
             for task in relay_tasks:
