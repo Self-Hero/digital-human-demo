@@ -12,14 +12,10 @@ import type { useConversationAccess } from "../hooks/useConversationAccess";
 
 const labels = { connecting: "正在连接", idle: "正在聆听", listening: "正在聆听", thinking: "正在思考", speaking: "正在回复", error: "连接异常" };
 const USER_MESSAGE_HOLD_MS = 1_200;
-const MESSAGE_WINDOW_CHARS = 72;
+const MESSAGE_SCROLL_PX_PER_SECOND = 14;
 const CANVAS_WIDTH = 1080;
 const CANVAS_HEIGHT = 3840;
 
-function visibleMessageText(text: string): string {
-  if (text.length <= MESSAGE_WINDOW_CHARS) return text;
-  return `…${text.slice(-MESSAGE_WINDOW_CHARS)}`;
-}
 
 interface Props {
   avatar: ReturnType<typeof useAvatarSession>;
@@ -60,7 +56,6 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
   const displayedMessage = latestUserMessage && latestUserMessageId !== readUserMessageId
     ? latestUserMessage
     : latest;
-  const displayedText = displayedMessage ? visibleMessageText(displayedMessage.text) : "";
   const error = userFacingError(access.error ?? avatar.error ?? (connected ? conversation.error : null));
   const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || import.meta.env.VITE_AVATAR_IDLE_IMAGE || "avatar-poster.jpg");
   const idleSource = appPath(import.meta.env.VITE_AVATAR_IDLE_VIDEO || 'avatar-idle.mp4');
@@ -135,6 +130,31 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
     const timer = window.setTimeout(() => setReadUserMessageId(latestUserMessageId), USER_MESSAGE_HOLD_MS);
     return () => window.clearTimeout(timer);
   }, [conversing, latestUserMessageId]);
+  useLayoutEffect(() => {
+    if (messages.current) messages.current.scrollTop = 0;
+  }, [conversing, displayedMessage?.id]);
+  useEffect(() => {
+    if (!conversing || displayedMessage?.role !== "assistant") return;
+    let animationFrame = 0;
+    let previousTime = performance.now();
+    const scroll = (time: number) => {
+      const element = messages.current;
+      if (element) {
+        const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+        if (element.scrollTop < maxScrollTop) {
+          const elapsedSeconds = (time - previousTime) / 1000;
+          element.scrollTop = Math.min(
+            maxScrollTop,
+            element.scrollTop + elapsedSeconds * MESSAGE_SCROLL_PX_PER_SECOND,
+          );
+        }
+      }
+      previousTime = time;
+      animationFrame = window.requestAnimationFrame(scroll);
+    };
+    animationFrame = window.requestAnimationFrame(scroll);
+    return () => window.cancelAnimationFrame(animationFrame);
+  }, [conversing, displayedMessage?.id, displayedMessage?.role]);
   const resumePlayback = () => {
     if (showIdleVideo) void idleVideo.current?.play().catch(() => undefined);
     if (video.current?.srcObject) {
@@ -183,7 +203,7 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
             </span>
           </div>
           <div className="messages" ref={messages} role="log" aria-live="polite" tabIndex={0}>
-            {displayedMessage && <p className="message" key={displayedMessage.id}>{displayedText}</p>}
+            {displayedMessage && <p className="message" key={displayedMessage.id}>{displayedMessage.text}</p>}
           </div>
         </section>
         <div className="realtime-composer">
