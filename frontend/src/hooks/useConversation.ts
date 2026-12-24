@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { createSession, deleteSession, realtimeWebSocketUrl } from "../api/client";
+import { reportAudioDiagnostic } from "../audioDiagnostics";
 import type { ServerEvent, SessionState, TranscriptItem, TurnMetrics } from "../types/conversation";
 
 function makeId(prefix: string): string { return `${prefix}-${crypto.randomUUID()}`; }
@@ -179,10 +180,15 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
         };
         socket.onerror = () => {
           if (disposed || socketRef.current !== socket) return;
+          reportAudioDiagnostic("conversation", "websocket-error");
           setError("Realtime speech WebSocket connection failed"); setState("error"); finishReady(false);
         };
-        socket.onclose = () => {
+        socket.onclose = (event) => {
           if (socketRef.current !== socket) return;
+          reportAudioDiagnostic("conversation", "websocket-close", {
+            code: event.code,
+            clean: event.wasClean,
+          });
           socketRef.current = null; activeRef.current = false; readyRef.current = false;
           setActive(false); setReady(false); releaseMicrophone();
           if (sessionIdRef.current === sessionId) sessionIdRef.current = null;
@@ -237,6 +243,9 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
         ...(inputDeviceId ? { deviceId: { exact: inputDeviceId } } : {}), channelCount: 1,
         echoCancellation: true, noiseSuppression: true, autoGainControl: true,
       } });
+      reportAudioDiagnostic("conversation", "microphone-opened", {
+        tracks: stream.getAudioTracks().length,
+      });
       if (generation !== microphoneGeneration.current || socketRef.current !== socket || socket.readyState !== WebSocket.OPEN) {
         stream.getTracks().forEach((track) => track.stop()); return false;
       }
@@ -244,6 +253,7 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
       stream.getAudioTracks().forEach((track) => {
         track.onended = () => {
           if (mediaStreamRef.current !== stream) return;
+          reportAudioDiagnostic("conversation", "microphone-ended");
           if (inputDeviceId) {
             releaseMicrophone();
             selectInputDevice("");
@@ -257,6 +267,11 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
       const source = context.createMediaStreamSource(stream);
       const processor = context.createScriptProcessor(4096, 1, 1);
       const silentGain = context.createGain(); silentGain.gain.value = 0;
+      context.onstatechange = () => reportAudioDiagnostic(
+        "conversation",
+        "audio-context-state",
+        { state: context?.state },
+      );
       processor.onaudioprocess = (audioEvent) => {
         const activeSocket = socketRef.current;
         if (!activeRef.current || !activeSocket || activeSocket.readyState !== WebSocket.OPEN) return;
@@ -266,7 +281,12 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
           silentChunksRef.current += 1;
           if (silentChunksRef.current > 4) return;
         } else { voiceActiveRef.current = true; silentChunksRef.current = 0; }
-        if (activeSocket.bufferedAmount > 256_000) { releaseMicrophone(); setError("Audio is queued faster than the network can send it"); setState("idle"); return; }
+        if (activeSocket.bufferedAmount > 256_000) {
+          reportAudioDiagnostic("conversation", "send-backpressure", {
+            bufferedBytes: activeSocket.bufferedAmount,
+          });
+          releaseMicrophone(); setError("Audio is queued faster than the network can send it"); setState("idle"); return;
+        }
         const pcm = downsampleToPcm16(input, context.sampleRate);
         activeSocket.send(JSON.stringify({ type: "input_audio.append", audio: bytesToBase64(pcm) }));
       };
@@ -276,6 +296,7 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
     } catch (cause) {
       if (generation !== microphoneGeneration.current) return false;
       releaseMicrophone(); const name = cause instanceof Error ? cause.name : "";
+      reportAudioDiagnostic("conversation", "microphone-start-error", { name });
       if (name === "NotAllowedError") { setNeedsAudioActivation(true); setError("Microphone permission is required"); }
       else if (name === "NotFoundError" || name === "OverconstrainedError") { setError("The selected microphone was not found"); selectInputDevice(""); }
       else setError("Microphone could not be started");

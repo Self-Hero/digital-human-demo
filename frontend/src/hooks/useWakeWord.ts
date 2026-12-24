@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { matchesWakeText } from '../wakeText';
 import { appUrl } from '../appPath';
+import { reportAudioDiagnostic } from '../audioDiagnostics';
 import { useLocalWake } from './useLocalWake';
 
 type Recognition = {
@@ -118,6 +119,7 @@ function useBrowserWake(phrase: string, enabled: boolean, onWake: (text: string)
       setListening(false);
       instance.onaudiostart = () => {
         if (disposed || waking || recognition !== instance) return;
+        reportAudioDiagnostic('wake-browser', 'audio-start');
         window.clearTimeout(startupTimer);
         setListening(true);
         setMessage(failures ? `正在重新监听，请说“${phrase}”` : '');
@@ -155,6 +157,7 @@ function useBrowserWake(phrase: string, enabled: boolean, onWake: (text: string)
       };
       instance.onerror = event => {
         if (disposed || waking || recognition !== instance) return;
+        reportAudioDiagnostic('wake-browser', 'recognition-error', { error: event.error });
         window.clearTimeout(startupTimer);
         setListening(false);
         if (event.error === 'aborted' || event.error === 'no-speech') return;
