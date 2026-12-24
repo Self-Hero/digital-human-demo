@@ -401,7 +401,7 @@ button:disabled {
 .exhibition-tools {
   position: absolute;
   z-index: 3;
-  top: 48px;
+  bottom: 48px;
   left: 48px;
   right: 48px;
   display: flex;
@@ -425,7 +425,7 @@ button:disabled {
   position: absolute;
   width: min(810px, 100%);
   right: 0;
-  top: calc(100% + 18px);
+  bottom: calc(100% + 18px);
   padding: 32px;
   border-radius: 24px;
   background: #fff;
