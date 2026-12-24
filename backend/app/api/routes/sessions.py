@@ -17,6 +17,14 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 CLIENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 
+async def _close_websocket(websocket: WebSocket, *, code: int, reason: str = "") -> None:
+    """Close a socket when possible, tolerating a peer that already closed it."""
+    try:
+        await websocket.close(code=code, reason=reason)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+
+
 class SessionCreateRequest(BaseModel):
     clientId: str | None = None
 
@@ -57,7 +65,7 @@ async def session_realtime(websocket: WebSocket, session_id: str) -> None:
             return
         if websocket.query_params.get('exhibition') == '1':
             await run_exhibition(bridge, websocket)
-            await websocket.close(code=1000)
+            await _close_websocket(websocket, code=1000)
         else:
             await bridge.run(websocket)
     except WebSocketDisconnect:
