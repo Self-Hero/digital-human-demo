@@ -353,7 +353,6 @@ button:disabled {
 .messages {
   height: 210px;
   overflow: hidden;
-  scroll-behavior: smooth;
   overscroll-behavior: contain;
   scrollbar-width: none;
   font-size: 40px;

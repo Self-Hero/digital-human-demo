@@ -12,6 +12,7 @@ import type { useConversationAccess } from "../hooks/useConversationAccess";
 
 const labels = { connecting: "正在连接", idle: "正在聆听", listening: "正在聆听", thinking: "正在思考", speaking: "正在回复", error: "连接异常" };
 const USER_MESSAGE_HOLD_MS = 1_200;
+const MESSAGE_SCROLL_PX_PER_SECOND = 12;
 const CANVAS_WIDTH = 1080;
 const CANVAS_HEIGHT = 3840;
 
@@ -129,25 +130,45 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
     const timer = window.setTimeout(() => setReadUserMessageId(latestUserMessageId), USER_MESSAGE_HOLD_MS);
     return () => window.clearTimeout(timer);
   }, [conversing, latestUserMessageId]);
+  const displayedMessageId = displayedMessage?.id;
   useLayoutEffect(() => {
-    if (messages.current) messages.current.scrollTop = 0;
-  }, [conversing, displayedMessage?.id]);
-  useEffect(() => {
-    if (!conversing || !displayedMessage) return;
-    const timer = window.setInterval(() => {
-      const element = messages.current;
-      if (element) {
-        const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
-        if (element.scrollTop < maxScrollTop) {
-          element.scrollTo({
-            top: Math.min(maxScrollTop, element.scrollTop + 12),
-            behavior: "smooth",
-          });
-        }
+    const element = messages.current;
+    if (!conversing || !element) return;
+    element.scrollTop = 0;
+    const content = element.firstElementChild;
+    if (!content) return;
+
+    let frame: number | null = null;
+    let previousTime = 0;
+    let position = 0;
+    let bottom = 0;
+
+    const scroll = (time: number) => {
+      const elapsed = Math.min(time - previousTime, 50);
+      previousTime = time;
+      // Keep fractional progress even when the browser rounds scrollTop.
+      position = Math.min(bottom, position + elapsed * MESSAGE_SCROLL_PX_PER_SECOND / 1000);
+      element.scrollTop = position;
+      frame = position < bottom ? requestAnimationFrame(scroll) : null;
+    };
+    const updateBounds = () => {
+      bottom = Math.max(0, element.scrollHeight - element.clientHeight);
+      if (frame === null && element.scrollTop < bottom) {
+        position = element.scrollTop;
+        previousTime = performance.now();
+        frame = requestAnimationFrame(scroll);
       }
-    }, 1_000);
-    return () => window.clearInterval(timer);
-  }, [conversing, displayedMessage?.id]);
+    };
+
+    const observer = new ResizeObserver(updateBounds);
+    observer.observe(content);
+    observer.observe(element);
+    updateBounds();
+    return () => {
+      observer.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [conversing, displayedMessageId]);
   const resumePlayback = () => {
     if (showIdleVideo) void idleVideo.current?.play().catch(() => undefined);
     if (video.current?.srcObject) {
