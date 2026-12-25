@@ -18,7 +18,7 @@ function pcm16(input: Float32Array, rate: number) {
 }
 
 export function useLocalWake(phrase: string, enabled: boolean, clientId: string, inputDeviceId: string,
-  onWake: (text: string) => Promise<void>, selectInputDevice: (id: string) => void) {
+  onWake: (text: string) => Promise<boolean>, selectInputDevice: (id: string) => void) {
   const [needsAction, setNeedsAction] = useState(false);
   const [message, setMessage] = useState('');
   const [listening, setListening] = useState(false);
@@ -130,8 +130,8 @@ export function useLocalWake(phrase: string, enabled: boolean, clientId: string,
             reportAudioDiagnostic('wake-local', 'ready');
           } else if (data.type === 'wake.detected' && typeof data.text === 'string' && !waking) {
             waking = true; release();
-            void callback.current(data.text).catch(() => {
-              if (!disposed) { waking = false; timer = window.setTimeout(() => void start(), 1000); }
+            void callback.current(data.text).catch(() => false).then(activated => {
+              if (!disposed && !activated) { waking = false; timer = window.setTimeout(() => void start(), 1000); }
             });
           }
         };

@@ -14,7 +14,7 @@ type Recognition = {
 };
 const constructor = () => (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
 
-export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: string) => Promise<void>, clientId: string, inputDeviceId: string, selectInputDevice: (id: string) => void) {
+export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: string) => Promise<boolean>, clientId: string, inputDeviceId: string, selectInputDevice: (id: string) => void) {
   const [mode, setMode] = useState<'local' | 'browser' | null>(null);
   useEffect(() => {
     let disposed = false;
@@ -36,7 +36,7 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: str
   return mode === 'browser' ? browser : local;
 }
 
-function useBrowserWake(phrase: string, enabled: boolean, onWake: (text: string) => Promise<void>) {
+function useBrowserWake(phrase: string, enabled: boolean, onWake: (text: string) => Promise<boolean>) {
   const [authorized, setAuthorized] = useState(false);
   const [needsAction, setNeedsAction] = useState(false);
   const [message, setMessage] = useState('');
@@ -148,8 +148,8 @@ function useBrowserWake(phrase: string, enabled: boolean, onWake: (text: string)
           // Allow the recognition microphone to release before the conversation starts.
           timer = window.setTimeout(() => {
             if (disposed) return;
-            void callback.current(matched).finally(() => {
-              if (!disposed) { waking = false; timer = window.setTimeout(start, 1500); }
+            void callback.current(matched).catch(() => false).then(activated => {
+              if (!disposed && !activated) { waking = false; timer = window.setTimeout(start, 1500); }
             });
           }, 250);
           return;

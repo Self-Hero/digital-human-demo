@@ -108,13 +108,20 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
       readyTimer = null;
       const resolve = resolveReady; resolveReady = null; resolve?.(value);
     };
+    const discardRealtime = () => {
+      const socket = socketRef.current;
+      const sessionId = sessionIdRef.current;
+      socketRef.current = null;
+      sessionIdRef.current = null;
+      socket?.close();
+      if (sessionId) void deleteSession(sessionId).catch(() => undefined);
+      finishReady(false);
+    };
 
     async function connectRealtime(): Promise<boolean> {
       if (disposed || !avatarMediaConnected) return false;
       if (readyRef.current && socketRef.current?.readyState === WebSocket.OPEN) return true;
-      if (socketRef.current?.readyState === WebSocket.OPEN) {
-        return new Promise<boolean>((resolve) => { resolveReady = resolve; });
-      }
+      discardRealtime();
       let sessionId: string;
       try { sessionId = await createSession(clientId); }
       catch (cause) {
@@ -128,7 +135,12 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
         socketRef.current = socket;
         const readyPromise = new Promise<boolean>((resolve) => {
           resolveReady = resolve;
-          readyTimer = window.setTimeout(() => finishReady(false), 20_000);
+          readyTimer = window.setTimeout(() => {
+            if (disposed || socketRef.current !== socket) return;
+            setError("数字人连接超时，请重试");
+            setState("error");
+            discardRealtime();
+          }, 20_000);
         });
         socket.onmessage = (message) => {
           if (disposed || socketRef.current !== socket) return;
@@ -177,13 +189,14 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
             releaseMicrophone();
             if (event.message?.includes("45000003")) { setError(null); setState("idle"); }
             else { setError(event.message ?? "Realtime speech error"); setState("error"); }
-            finishReady(false);
+            if (!readyRef.current) discardRealtime();
           }
         };
         socket.onerror = () => {
           if (disposed || socketRef.current !== socket) return;
           reportAudioDiagnostic("conversation", "websocket-error");
-          setError("Realtime speech WebSocket connection failed"); setState("error"); finishReady(false);
+          setError("Realtime speech WebSocket connection failed"); setState("error");
+          if (!readyRef.current) discardRealtime();
         };
         socket.onclose = (event) => {
           if (socketRef.current !== socket) return;
@@ -195,7 +208,7 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
           setActive(false); setReady(false); releaseMicrophone();
           if (sessionIdRef.current === sessionId) sessionIdRef.current = null;
           void deleteSession(sessionId).catch(() => undefined);
-          setState("idle"); finishReady(false); connectPromise = null;
+          setState("idle"); finishReady(false);
         };
         return readyPromise;
       } catch (cause) {
@@ -310,16 +323,19 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
   const toggleMicrophone = useCallback(async (): Promise<boolean> => { if (mediaStreamRef.current) { stopMicrophone(); return false; } return startMicrophone(); }, [startMicrophone, stopMicrophone]);
   const interrupt = useCallback(() => { const socket = socketRef.current; if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "turn.interrupt" })); }, []);
 
-  const wakeConversation = useCallback(async (text: string) => {
-    if (activeRef.current || !avatarMediaConnected) return;
+  const wakeConversation = useCallback(async (text: string): Promise<boolean> => {
+    if (activeRef.current) return true;
+    if (!avatarMediaConnected) return false;
     const ensureRealtime = connectRealtimeRef.current;
-    if (!ensureRealtime || !(await ensureRealtime())) return;
+    if (!ensureRealtime || !(await ensureRealtime())) return false;
+    if (activeRef.current) return true;
     const socket = socketRef.current;
-    if (!readyRef.current || socket?.readyState !== WebSocket.OPEN) return;
+    if (!readyRef.current || socket?.readyState !== WebSocket.OPEN) return false;
     setTranscript([]); lastUserVoiceAt.current = Date.now(); userSpeaking.current = false;
     activeRef.current = true; setActive(true);
     socket.send(JSON.stringify({ type: "conversation.start", text }));
     socket.send(JSON.stringify({ type: "playback.state", playing: playbackRef.current }));
+    return true;
   }, [avatarMediaConnected]);
 
   const endConversation = useCallback(() => {
