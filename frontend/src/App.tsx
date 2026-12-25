@@ -46,9 +46,9 @@ export default function App() {
   }, [disconnect, release, stopMicrophone]);
 
   const wake = useWakeWord(wakePhraseFor(currentPersona().name),
-    visible && access.presenceReady && access.ownsConversation && conversation.ready &&
+    visible && access.presenceReady && access.ownsConversation &&
     !conversation.active && mediaReady && avatar.connectionState === 'connected', conversation.wakeConversation,
-    access.clientId, conversation.inputDeviceId);
+    access.clientId, conversation.inputDeviceId, conversation.selectInputDevice);
 
   useEffect(() => {
     if (!visible || !access.presenceReady ||

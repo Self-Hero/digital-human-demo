@@ -11,7 +11,6 @@ import type { useConversation } from "../hooks/useConversation";
 import type { useConversationAccess } from "../hooks/useConversationAccess";
 
 const labels = { connecting: "正在连接", idle: "准备收音", listening: "正在聆听", thinking: "正在思考", speaking: "正在回答", error: "连接异常" };
-const USER_MESSAGE_HOLD_MS = 1_200;
 
 function Wave({ className = "live-wave" }: { className?: string }) {
   return <svg className={className} viewBox="0 0 28 24" aria-hidden="true"><path d="M3 11v2" /><path d="M8 7v10" /><path d="M14 3v18" /><path d="M20 6v12" /><path d="M25 10v4" /></svg>;
@@ -39,18 +38,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
   const [hasFrame, setHasFrame] = useState(false);
   const [idleHasFrame, setIdleHasFrame] = useState(false);
   const [seconds, setSeconds] = useState(0);
-  const [readUserMessageId, setReadUserMessageId] = useState<string>();
-  const latest = conversation.transcript.at(-1);
-  const latestUserMessage = useMemo(() => {
-    // The question and the first reply chunk can arrive in the same render.
-    for (let i = conversation.transcript.length - 1; i >= 0; i--) {
-      if (conversation.transcript[i].role === "user") return conversation.transcript[i];
-    }
-  }, [conversation.transcript]);
-  const latestUserMessageId = latestUserMessage?.id;
-  const displayedMessage = latestUserMessage && latestUserMessageId !== readUserMessageId
-    ? latestUserMessage
-    : latest;
+  const displayedMessage = conversation.transcript.at(-1);
   const error = userFacingError(access.error ?? avatar.error ?? (connected ? conversation.error : null));
   const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || "avatar-poster.jpg");
   const configuredIdle = import.meta.env.VITE_AVATAR_IDLE_IMAGE;
@@ -117,11 +105,6 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
     }
   }, [conversing, conversation.ready, conversation.state, conversation.startMicrophone]);
   useEffect(() => {
-    if (!conversing || !latestUserMessageId) return;
-    const timer = window.setTimeout(() => setReadUserMessageId(latestUserMessageId), USER_MESSAGE_HOLD_MS);
-    return () => window.clearTimeout(timer);
-  }, [conversing, latestUserMessageId]);
-  useEffect(() => {
     if (messages.current) {
       messages.current.scrollTop = displayedMessage?.role === "user" ? 0 : messages.current.scrollHeight;
     }
@@ -153,7 +136,9 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
         <span className="call-identity"><span id="callPersonName">{person.name}</span><span id="callPersonTitle">{person.title}</span></span>
         <span id="callTime" aria-label="通话时长">{String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}</span>
       </div>
-      <AudioDevices audio={video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice} microphoneActive={conversation.microphoneActive} />
+        <AudioDevices audio={video} inputId={conversation.inputDeviceId} selectInput={conversation.selectInputDevice}
+          microphoneActive={conversation.microphoneActive}
+          retryInput={conversing && conversation.ready ? conversation.startMicrophone : undefined} />
     </header>
     {conversing && <>
       <section className="conversation" aria-label="实时对话" data-speaker={displayedMessage?.role ?? "none"} data-activity={conversation.state}>
@@ -180,7 +165,7 @@ export function ConsultationV2({ avatar, conversation, access, wake, onDisconnec
         <div className="intro-affiliations">{person.affiliations.map(item => <p key={item.organization}><strong>{item.organization}</strong><span>{item.position}</span></p>)}</div>
       </div>
       {busy && <button className="reclaim-button" disabled={access.reclaimPending} onClick={() => void access.reclaimInactive()}>{access.reclaimPending ? "正在检查" : "尝试释放闲置会话"}</button>}
-      <button className="start-consultation" disabled={busy || !connected || !conversation.ready || !access.ownsConversation} onClick={() => { resumePlayback(); void conversation.wakeConversation(wakePhraseFor(person.name)); }}><span className="enter-icon"><Mic aria-hidden="true" /></span><span id="enterLabel">开始实时咨询</span><Wave className="enter-wave" /></button>
+        <button className="start-consultation" disabled={busy || !connected || !access.ownsConversation} onClick={() => { resumePlayback(); void conversation.wakeConversation(wakePhraseFor(person.name)); }}><span className="enter-icon"><Mic aria-hidden="true" /></span><span id="enterLabel">开始实时咨询</span><Wave className="enter-wave" /></button>
     </div></section>}
     {(blocked || (conversing && conversation.needsAudioActivation)) && connected && <p className="toast" role="status">浏览器阻止了自动播放或收音，请通过展厅启动器重新打开页面</p>}
     {error && <div className="toast" role="alert">{error}</div>}

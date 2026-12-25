@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { matchesWakeText } from '../wakeText';
 import { appUrl } from '../appPath';
+import { reportAudioDiagnostic } from '../audioDiagnostics';
 import { useLocalWake } from './useLocalWake';
 
 type Recognition = {
@@ -13,7 +14,7 @@ type Recognition = {
 };
 const constructor = () => (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
 
-export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: string) => Promise<void>, clientId: string, inputDeviceId: string) {
+export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: string) => Promise<boolean>, clientId: string, inputDeviceId: string, selectInputDevice: (id: string) => void) {
   const [mode, setMode] = useState<'local' | 'browser' | null>(null);
   useEffect(() => {
     let disposed = false;
@@ -30,12 +31,12 @@ export function useWakeWord(phrase: string, enabled: boolean, onWake: (text: str
     void check();
     return () => { disposed = true; controller.abort(); window.clearTimeout(timer); };
   }, []);
-  const local = useLocalWake(phrase, enabled && mode === 'local', clientId, inputDeviceId, onWake);
+  const local = useLocalWake(phrase, enabled && mode === 'local', clientId, inputDeviceId, onWake, selectInputDevice);
   const browser = useBrowserWake(phrase, enabled && mode === 'browser', onWake);
   return mode === 'browser' ? browser : local;
 }
 
-function useBrowserWake(phrase: string, enabled: boolean, onWake: (text: string) => Promise<void>) {
+function useBrowserWake(phrase: string, enabled: boolean, onWake: (text: string) => Promise<boolean>) {
   const [authorized, setAuthorized] = useState(false);
   const [needsAction, setNeedsAction] = useState(false);
   const [message, setMessage] = useState('');
@@ -118,6 +119,7 @@ function useBrowserWake(phrase: string, enabled: boolean, onWake: (text: string)
       setListening(false);
       instance.onaudiostart = () => {
         if (disposed || waking || recognition !== instance) return;
+        reportAudioDiagnostic('wake-browser', 'audio-start');
         window.clearTimeout(startupTimer);
         setListening(true);
         setMessage(failures ? `正在重新监听，请说“${phrase}”` : '');
@@ -146,8 +148,8 @@ function useBrowserWake(phrase: string, enabled: boolean, onWake: (text: string)
           // Allow the recognition microphone to release before the conversation starts.
           timer = window.setTimeout(() => {
             if (disposed) return;
-            void callback.current(matched).finally(() => {
-              if (!disposed) { waking = false; timer = window.setTimeout(start, 1500); }
+            void callback.current(matched).catch(() => false).then(activated => {
+              if (!disposed && !activated) { waking = false; timer = window.setTimeout(start, 1500); }
             });
           }, 250);
           return;
@@ -155,6 +157,7 @@ function useBrowserWake(phrase: string, enabled: boolean, onWake: (text: string)
       };
       instance.onerror = event => {
         if (disposed || waking || recognition !== instance) return;
+        reportAudioDiagnostic('wake-browser', 'recognition-error', { error: event.error });
         window.clearTimeout(startupTimer);
         setListening(false);
         if (event.error === 'aborted' || event.error === 'no-speech') return;
