@@ -11,7 +11,6 @@ import type { useConversation } from "../hooks/useConversation";
 import type { useConversationAccess } from "../hooks/useConversationAccess";
 
 const labels = { connecting: "正在连接", idle: "正在聆听", listening: "正在聆听", thinking: "正在思考", speaking: "正在回复", error: "连接异常" };
-const USER_MESSAGE_HOLD_MS = 1_200;
 const MESSAGE_SCROLL_PX_PER_SECOND = 12;
 const CANVAS_WIDTH = 1080;
 const CANVAS_HEIGHT = 3840;
@@ -44,18 +43,7 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
   const [idleHasFrame, setIdleHasFrame] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [scale, setScale] = useState(1);
-  const [readUserMessageId, setReadUserMessageId] = useState<string>();
-  const latest = conversation.transcript.at(-1);
-  const latestUserMessage = useMemo(() => {
-    // The question and the first reply chunk can arrive in the same render.
-    for (let i = conversation.transcript.length - 1; i >= 0; i--) {
-      if (conversation.transcript[i].role === "user") return conversation.transcript[i];
-    }
-  }, [conversation.transcript]);
-  const latestUserMessageId = latestUserMessage?.id;
-  const displayedMessage = latestUserMessage && latestUserMessageId !== readUserMessageId
-    ? latestUserMessage
-    : latest;
+  const displayedMessage = conversation.transcript.at(-1);
   const error = userFacingError(access.error ?? avatar.error ?? (connected ? conversation.error : null));
   const poster = appPath(import.meta.env.VITE_AVATAR_POSTER || import.meta.env.VITE_AVATAR_IDLE_IMAGE || "avatar-poster.jpg");
   const idleSource = appPath(import.meta.env.VITE_AVATAR_IDLE_VIDEO || 'avatar-idle.mp4');
@@ -125,11 +113,6 @@ export function ConsultationV2({ avatar, conversation, access, onDisconnect, onM
   useEffect(() => {
     if (conversing && conversation.ready) void conversation.startMicrophone();
   }, [conversing, conversation.ready, conversation.startMicrophone]);
-  useEffect(() => {
-    if (!conversing || !latestUserMessageId) return;
-    const timer = window.setTimeout(() => setReadUserMessageId(latestUserMessageId), USER_MESSAGE_HOLD_MS);
-    return () => window.clearTimeout(timer);
-  }, [conversing, latestUserMessageId]);
   const displayedMessageId = displayedMessage?.id;
   useLayoutEffect(() => {
     const element = messages.current;

@@ -177,7 +177,14 @@ def test_upstream_events_are_mapped_to_browser_and_livetalking() -> None:
 
     event_types = [event["type"] for event in received]
     assert event_types.index('input.speech.started') < event_types.index('input.speech.stopped')
+    assert event_types.index('transcript.user.partial') < event_types.index('input.speech.stopped')
     assert event_types.index('input.speech.stopped') < event_types.index('transcript.user')
+    partial, final, reply = [next(e for e in received if e['type'] == kind) for kind in (
+        'transcript.user.partial', 'transcript.user', 'assistant.delta',
+    )]
+    assert partial['text'] == '你'
+    assert final['text'] == '你好'
+    assert partial['turnId'] == final['turnId'] == reply['turnId']
     assert "playback.clear" in event_types
     assert "transcript.user" in event_types
     assert "assistant.delta" in event_types
@@ -249,6 +256,7 @@ def test_asr_revisions_replace_hypothesis_and_reset_between_utterances() -> None
             events.append(event)
         frames = [(450, {}),
                   (451, {"results": [{"index": 0, "text": "潘园你"}]}),
+                  (451, {"results": [{"index": 0, "text": "潘园你"}]}),
                   (451, {"results": [{"index": 0, "text": "潘垣您好。", "is_interim": False}]}),
                   (451, {"results": [{"index": 1, "text": "请介绍自己。"}]}),
                   (459, {}), (359, {}), (450, {}),
@@ -256,5 +264,10 @@ def test_asr_revisions_replace_hypothesis_and_reset_between_utterances() -> None
         await bridge._forward_upstream(FakeUpstream([
             server_message(event=e, payload=p) for e, p in frames
         ]), send, FakeAudioSink())
-        assert [e["text"] for e in events if e["type"] == "transcript.user"] == ["潘垣您好。请介绍自己。", "谢谢。"]
+        partials = [e for e in events if e["type"] == "transcript.user.partial"]
+        finals = [e for e in events if e["type"] == "transcript.user"]
+        assert [e["text"] for e in partials] == ["潘园你", "潘垣您好。", "潘垣您好。请介绍自己。", "谢谢。"]
+        assert [e["text"] for e in finals] == ["潘垣您好。请介绍自己。", "谢谢。"]
+        assert all(e["turnId"] == finals[0]["turnId"] for e in partials[:3])
+        assert partials[3]["turnId"] == finals[1]["turnId"] != finals[0]["turnId"]
     asyncio.run(scenario())

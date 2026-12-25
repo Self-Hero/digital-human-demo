@@ -37,7 +37,6 @@ function hasSpeechSignal(input: Float32Array): boolean {
 export function useConversation(avatarSessionId: string | null, avatarMediaConnected: boolean, clientId: string) {
   const socketRef = useRef<WebSocket | null>(null);
   const sessionIdRef = useRef<string | null>(null);
-  const assistantItemByTurn = useRef(new Map<string, string>());
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
@@ -98,7 +97,7 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
       return;
     }
     setTranscript([]); lastUserVoiceAt.current = Date.now(); userSpeaking.current = false;
-    assistantItemByTurn.current.clear(); setMetrics(null);
+    setMetrics(null);
 
     let disposed = false;
     let connectPromise: Promise<boolean> | null = null;
@@ -152,22 +151,25 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
           if (event.type === "input.speech.started" || event.type === "input.speech.stopped") {
             userSpeaking.current = event.type === "input.speech.started"; lastUserVoiceAt.current = Date.now(); return;
           }
-          if (event.type === "transcript.user" && event.text) {
-            lastUserVoiceAt.current = Date.now();
-            setTranscript((items) => [...items, { id: makeId("user"), role: "user", text: event.text! }]); return;
-          }
-          if (event.type === "assistant.delta" && event.turnId && event.delta) {
-            const existingId = assistantItemByTurn.current.get(event.turnId);
-            if (existingId) setTranscript((items) => items.map((item) => item.id === existingId ? { ...item, text: item.text + event.delta } : item));
-            else {
-              const id = makeId("assistant"); assistantItemByTurn.current.set(event.turnId, id);
-              setTranscript((items) => [...items, { id, role: "assistant", text: event.delta! }]);
-            }
-            return;
-          }
-          if (event.type === "assistant.done" && event.turnId && event.text) {
-            const existingId = assistantItemByTurn.current.get(event.turnId);
-            if (existingId) setTranscript((items) => items.map((item) => item.id === existingId ? { ...item, text: event.text! } : item));
+          const isUserText = event.type === "transcript.user.partial" || event.type === "transcript.user";
+          const isReplyChunk = event.type === "assistant.delta";
+          if (isUserText || isReplyChunk || event.type === "assistant.done") {
+            const text = isReplyChunk ? event.delta : event.text;
+            if (!text || (!isUserText && !event.turnId)) return;
+            if (event.type === "transcript.user") lastUserVoiceAt.current = Date.now();
+
+            const role = isUserText ? "user" : "assistant";
+            const id = event.turnId ? `${role}-${event.turnId}` : makeId(role);
+            setTranscript((items) => {
+              const index = items.findIndex((item) => item.id === id);
+              if (index === -1) return [...items, { id, role, text }];
+              const existing = items[index];
+              const updated = isReplyChunk ? existing.text + text : text;
+              if (updated === existing.text) return items;
+              const next = items.slice();
+              next[index] = { ...existing, text: updated };
+              return next;
+            });
             return;
           }
           if (event.type === "turn.completed" && event.metrics) { setMetrics(event.metrics); return; }
@@ -314,7 +316,7 @@ export function useConversation(avatarSessionId: string | null, avatarMediaConne
     if (!ensureRealtime || !(await ensureRealtime())) return;
     const socket = socketRef.current;
     if (!readyRef.current || socket?.readyState !== WebSocket.OPEN) return;
-    setTranscript([]); assistantItemByTurn.current.clear(); lastUserVoiceAt.current = Date.now(); userSpeaking.current = false;
+    setTranscript([]); lastUserVoiceAt.current = Date.now(); userSpeaking.current = false;
     activeRef.current = true; setActive(true);
     socket.send(JSON.stringify({ type: "conversation.start", text }));
     socket.send(JSON.stringify({ type: "playback.state", playing: playbackRef.current }));

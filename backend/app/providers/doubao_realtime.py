@@ -40,6 +40,7 @@ class DoubaoRealtimeBridge:
         self._user_speaking = False
         self._speaking = False
         self._current_turn_id: str | None = None
+        self._user_turn_id: str | None = None
         self._user_transcript = ""
         self._asr_results: dict[int, str] = {}
         self._assistant_text = ""
@@ -310,6 +311,7 @@ class DoubaoRealtimeBridge:
             self._user_speaking = True
             self._suppress_audio = True
             self._speaking = False
+            self._user_turn_id = None
             self._user_transcript = ""
             self._asr_results.clear()
             await audio_sink.interrupt()
@@ -317,13 +319,25 @@ class DoubaoRealtimeBridge:
             await self._notify_activity(True)
             await send({"type": "session.state", "state": "listening"})
         elif 451 <= event < 459:
+            previous = self._user_transcript
             self._update_user_transcript(payload)
+            if event == 451 and self._user_transcript and self._user_transcript != previous:
+                if self._user_turn_id is None:
+                    self._user_turn_id = str(uuid4())
+                await send(
+                    {
+                        "type": "transcript.user.partial",
+                        "turnId": self._user_turn_id,
+                        "text": self._user_transcript,
+                    }
+                )
         elif event == 459:
             await send({"type": "input.speech.stopped"})
             self._user_speaking = False
             self._suppress_audio = False
             self._update_user_transcript(payload)
-            self._start_turn()
+            self._start_turn(self._user_turn_id)
+            self._user_turn_id = None
             await send({"type": "turn.started", "turnId": self._current_turn_id})
             if self._user_transcript:
                 await send(
@@ -349,7 +363,7 @@ class DoubaoRealtimeBridge:
                     )
                 if event == 350:
                     self._tts_text += text
-                elif isinstance(text, str):
+                else:
                     self._assistant_text += text
                     await send(
                         {
@@ -367,9 +381,9 @@ class DoubaoRealtimeBridge:
             raise RuntimeError(f"豆包会话失败：{payload}")
         return False
 
-    def _start_turn(self) -> None:
+    def _start_turn(self, turn_id: str | None = None) -> None:
         now = time.perf_counter()
-        self._current_turn_id = str(uuid4())
+        self._current_turn_id = turn_id or str(uuid4())
         self._speech_ended_at = now
         self._response_started_at = now
         self._first_audio_ms = None
